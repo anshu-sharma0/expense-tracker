@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useMemo, useReducer } from 'react';
+import React, { createContext, useCallback, useContext, useMemo, useReducer, useState } from 'react';
 
 import { createSeedState } from '@/data/seed';
 import {
@@ -12,6 +12,7 @@ import {
   SavingsGoal,
   Transaction,
   UdhaarEntry,
+  UndoToastState,
 } from '@/types/finance';
 import {
   applyTransactionToAccounts,
@@ -21,9 +22,9 @@ import {
   normalizeTags,
   resolveCategoryHierarchy,
 } from '@/utils/accounting';
-import { CURRENCIES, generateId, getMonthKey, toDateKey } from '@/utils/format';
+import { CURRENCIES, formatCurrency, generateId, getMonthKey, toDateKey } from '@/utils/format';
 
-type NewTransactionInput = Omit<Transaction, 'id' | 'createdAt' | 'updatedAt' | 'tags'> & {
+export type NewTransactionInput = Omit<Transaction, 'id' | 'createdAt' | 'updatedAt' | 'tags'> & {
   tags?: string[];
 };
 
@@ -33,7 +34,9 @@ type UpdateAccountInput = Partial<Omit<Account, 'id' | 'updatedAt'>>;
 type Action =
   | { type: 'TOGGLE_HIDE_AMOUNTS' }
   | { type: 'SET_CURRENCY'; code: CurrencyConfig['code'] }
-  | { type: 'ADD_TRANSACTION'; tx: NewTransactionInput }
+  | { type: 'ADD_TRANSACTIONS_BATCH'; items: Transaction[] }
+  | { type: 'REMOVE_TRANSACTIONS_BY_IDS'; ids: string[] }
+  | { type: 'RESTORE_TRANSACTIONS'; items: Transaction[] }
   | { type: 'DELETE_TRANSACTION'; id: string }
   | { type: 'ADD_ACCOUNT'; account: NewAccountInput }
   | { type: 'UPDATE_ACCOUNT'; id: string; patch: UpdateAccountInput }
@@ -74,26 +77,52 @@ function reducer(state: MoneyState, action: Action): MoneyState {
     case 'SET_CURRENCY':
       return { ...state, currency: CURRENCIES[action.code], updatedAt: nowIso };
 
-    case 'ADD_TRANSACTION': {
-      const { parentCategoryId } = resolveCategoryHierarchy(action.tx.categoryId, state.categories);
-      const cleanedTags = normalizeTags(action.tx.tags ?? []);
-      const tx: Transaction = {
-        ...action.tx,
-        id: generateId('tx'),
-        amount: Math.abs(action.tx.amount),
-        parentCategoryId: action.tx.parentCategoryId ?? parentCategoryId,
-        tags: cleanedTags,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      };
-      const nextSavedTags = normalizeTags([...state.savedTags, ...cleanedTags]);
-
+    case 'ADD_TRANSACTIONS_BATCH': {
+      let nextAccounts = state.accounts;
+      const incomingTags: string[] = [];
+      for (const tx of action.items) {
+        nextAccounts = applyTransactionToAccounts(nextAccounts, tx, 1, nowIso);
+        incomingTags.push(...tx.tags);
+      }
       return {
         ...state,
         updatedAt: nowIso,
-        savedTags: nextSavedTags,
-        accounts: applyTransactionToAccounts(state.accounts, tx, 1, nowIso),
-        transactions: sortTransactions([tx, ...state.transactions]),
+        savedTags: normalizeTags([...state.savedTags, ...incomingTags]),
+        accounts: nextAccounts,
+        transactions: sortTransactions([...action.items, ...state.transactions]),
+      };
+    }
+
+    case 'REMOVE_TRANSACTIONS_BY_IDS': {
+      const idSet = new Set(action.ids);
+      const removed = state.transactions.filter((t) => idSet.has(t.id));
+      if (removed.length === 0) return state;
+      let nextAccounts = state.accounts;
+      for (const tx of removed) {
+        nextAccounts = applyTransactionToAccounts(nextAccounts, tx, -1, nowIso);
+      }
+      return {
+        ...state,
+        updatedAt: nowIso,
+        accounts: nextAccounts,
+        transactions: state.transactions.filter((t) => !idSet.has(t.id)),
+      };
+    }
+
+    case 'RESTORE_TRANSACTIONS': {
+      if (action.items.length === 0) return state;
+      const existingIds = new Set(state.transactions.map((t) => t.id));
+      const toRestore = action.items.filter((t) => !existingIds.has(t.id));
+      if (toRestore.length === 0) return state;
+      let nextAccounts = state.accounts;
+      for (const tx of toRestore) {
+        nextAccounts = applyTransactionToAccounts(nextAccounts, tx, 1, nowIso);
+      }
+      return {
+        ...state,
+        updatedAt: nowIso,
+        accounts: nextAccounts,
+        transactions: sortTransactions([...toRestore, ...state.transactions]),
       };
     }
 
@@ -304,6 +333,7 @@ function reducer(state: MoneyState, action: Action): MoneyState {
 
 interface MoneyContextValue {
   state: MoneyState;
+  toast: UndoToastState | null;
   totalNetWorth: number;
   monthMetrics: AccountingPeriodMetrics;
   monthIncome: number;
@@ -318,8 +348,11 @@ interface MoneyContextValue {
   getAccount: (id?: string) => Account | undefined;
   toggleHideAmounts: () => void;
   setCurrency: (code: CurrencyConfig['code']) => void;
-  addTransaction: (tx: NewTransactionInput) => void;
-  deleteTransaction: (id: string) => void;
+  addTransaction: (tx: NewTransactionInput, options?: { showToast?: boolean }) => string;
+  addTransactionsBatch: (txs: NewTransactionInput[], toastMessage?: string) => string[];
+  deleteTransaction: (id: string, options?: { showToast?: boolean }) => void;
+  dismissToast: () => void;
+  undoLastToast: () => void;
   addAccount: (account: NewAccountInput) => void;
   updateAccount: (id: string, patch: UpdateAccountInput) => void;
   toggleAccountInTotal: (id: string) => void;
@@ -345,17 +378,102 @@ const MoneyContext = createContext<MoneyContextValue | null>(null);
 
 export function MoneyProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(reducer, undefined, createSeedState);
+  const [toast, setToast] = useState<UndoToastState | null>(null);
+
+  const dismissToast = useCallback(() => setToast(null), []);
 
   const toggleHideAmounts = useCallback(() => dispatch({ type: 'TOGGLE_HIDE_AMOUNTS' }), []);
   const setCurrency = useCallback(
     (code: CurrencyConfig['code']) => dispatch({ type: 'SET_CURRENCY', code }),
     []
   );
-  const addTransaction = useCallback(
-    (tx: NewTransactionInput) => dispatch({ type: 'ADD_TRANSACTION', tx }),
-    []
+
+  const materializeTransactions = useCallback(
+    (inputs: NewTransactionInput[]): Transaction[] => {
+      const nowIso = new Date().toISOString();
+      return inputs.map((input) => {
+        const { parentCategoryId } = resolveCategoryHierarchy(input.categoryId, state.categories);
+        return {
+          ...input,
+          id: generateId('tx'),
+          amount: Math.abs(input.amount),
+          parentCategoryId: input.parentCategoryId ?? parentCategoryId,
+          tags: normalizeTags(input.tags ?? []),
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+      });
+    },
+    [state.categories]
   );
-  const deleteTransaction = useCallback((id: string) => dispatch({ type: 'DELETE_TRANSACTION', id }), []);
+
+  const addTransactionsBatch = useCallback(
+    (txs: NewTransactionInput[], toastMessage?: string): string[] => {
+      const items = materializeTransactions(txs);
+      dispatch({ type: 'ADD_TRANSACTIONS_BATCH', items });
+      const total = items.reduce((s, item) => s + item.amount, 0);
+      const formattedTotal = formatCurrency(total, state.currency, { hide: state.hideAmounts });
+      setToast({
+        id: generateId('toast'),
+        message:
+          toastMessage ??
+          (items.length > 1
+            ? `Saved split of ${formattedTotal} (${items.length} categories)`
+            : `Saved ${items[0]?.title ?? 'entry'} · ${formattedTotal}`),
+        undoLabel: 'Undo',
+        undoKind: 'removeAdded',
+        transactionIds: items.map((i) => i.id),
+      });
+      return items.map((i) => i.id);
+    },
+    [materializeTransactions, state.currency, state.hideAmounts]
+  );
+
+  const addTransaction = useCallback(
+    (tx: NewTransactionInput, options?: { showToast?: boolean }): string => {
+      const [item] = materializeTransactions([tx]);
+      dispatch({ type: 'ADD_TRANSACTIONS_BATCH', items: [item] });
+      if (options?.showToast !== false) {
+        const formatted = formatCurrency(item.amount, state.currency, { hide: state.hideAmounts });
+        setToast({
+          id: generateId('toast'),
+          message: `Saved ${item.title} · ${formatted}`,
+          undoLabel: 'Undo',
+          undoKind: 'removeAdded',
+          transactionIds: [item.id],
+        });
+      }
+      return item.id;
+    },
+    [materializeTransactions, state.currency, state.hideAmounts]
+  );
+
+  const deleteTransaction = useCallback(
+    (id: string, options?: { showToast?: boolean }) => {
+      const snapshot = state.transactions.find((t) => t.id === id);
+      dispatch({ type: 'DELETE_TRANSACTION', id });
+      if (snapshot && options?.showToast !== false) {
+        setToast({
+          id: generateId('toast'),
+          message: `Deleted ${snapshot.title}`,
+          undoLabel: 'Undo',
+          undoKind: 'restoreDeleted',
+          deletedSnapshots: [snapshot],
+        });
+      }
+    },
+    [state.transactions]
+  );
+
+  const undoLastToast = useCallback(() => {
+    if (!toast) return;
+    if (toast.undoKind === 'removeAdded' && toast.transactionIds?.length) {
+      dispatch({ type: 'REMOVE_TRANSACTIONS_BY_IDS', ids: toast.transactionIds });
+    } else if (toast.undoKind === 'restoreDeleted' && toast.deletedSnapshots?.length) {
+      dispatch({ type: 'RESTORE_TRANSACTIONS', items: toast.deletedSnapshots });
+    }
+    setToast(null);
+  }, [toast]);
   const addAccount = useCallback((account: NewAccountInput) => dispatch({ type: 'ADD_ACCOUNT', account }), []);
   const updateAccount = useCallback(
     (id: string, patch: UpdateAccountInput) => dispatch({ type: 'UPDATE_ACCOUNT', id, patch }),
@@ -453,11 +571,15 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<MoneyContextValue>(
     () => ({
       state,
+      toast,
       ...derived,
       toggleHideAmounts,
       setCurrency,
       addTransaction,
+      addTransactionsBatch,
       deleteTransaction,
+      dismissToast,
+      undoLastToast,
       addAccount,
       updateAccount,
       toggleAccountInTotal,
@@ -480,11 +602,15 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       state,
+      toast,
       derived,
       toggleHideAmounts,
       setCurrency,
       addTransaction,
+      addTransactionsBatch,
       deleteTransaction,
+      dismissToast,
+      undoLastToast,
       addAccount,
       updateAccount,
       toggleAccountInTotal,

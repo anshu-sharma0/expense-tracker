@@ -55,7 +55,13 @@ export type AppIconName =
   | 'schedule'
   | 'warning'
   | 'shield'
-  | 'info';
+  | 'info'
+  | 'camera'
+  | 'image'
+  | 'split'
+  | 'calculator'
+  | 'undo'
+  | 'dateRange';
 
 /**
  * Strict accounting transaction types:
@@ -126,6 +132,10 @@ export interface Transaction {
   tags: string[];
   /** Optional reference to an original expense transaction (for refunds). */
   linkedTransactionId?: string;
+  /** Shared group id when a single bill is split across 2+ categories. */
+  splitGroupId?: string;
+  /** Optional local URI for an attached receipt image (via expo-image-picker). */
+  receiptUri?: string;
   title: string;
   note?: string;
   date: string;      // YYYY-MM-DD
@@ -225,4 +235,14 @@ export interface AccountingPeriodMetrics {
    * Refunds subtract from their category & parent category.
    */
   spentByCategory: Record<string, number>;
+}
+
+export interface UndoToastState {
+  id: string;
+  message: string;
+  undoLabel?: string;
+  /** IDs to remove when undoing newly added transaction(s), or full snapshots to restore on delete undo. */
+  undoKind: 'removeAdded' | 'restoreDeleted';
+  transactionIds?: string[];
+  deletedSnapshots?: Transaction[];
 }

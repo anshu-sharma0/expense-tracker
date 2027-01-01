@@ -1,6 +1,8 @@
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import {
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,36 +14,66 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/ui/AppIcon';
 import { PillButton } from '@/components/ui/PillButton';
-import { useMoney } from '@/store/MoneyContext';
+import { NewTransactionInput, useMoney } from '@/store/MoneyContext';
 import { Colors, Radius, Spacing, TouchTarget, Typography } from '@/theme/tokens';
 import { SpendIntent, TransactionType } from '@/types/finance';
 import { TRANSACTION_TYPE_META, normalizeTag } from '@/utils/accounting';
-import { addDays, toDateKey } from '@/utils/format';
+import {
+  appendCalcToken,
+  evaluateExpression,
+  formatExpressionDisplay,
+  hasPendingOperator,
+  isOperator,
+} from '@/utils/calculator';
+import { addDays, formatCurrency, generateId, toDateKey } from '@/utils/format';
 
-const KEYPAD = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'] as const;
-const QUICK_AMOUNTS = [100, 500, 1000, 2500];
-const TYPES_ORDER: TransactionType[] = ['expense', 'income', 'transfer', 'investment', 'refund'];
+type PrimaryTab = 'expense' | 'income' | 'transfer' | 'investment';
 
-function getTypeAccent(type: TransactionType): string {
-  switch (type) {
-    case 'income':
-      return Colors.emerald;
-    case 'expense':
-      return Colors.terracotta;
-    case 'transfer':
-      return '#4B6580';
-    case 'investment':
-      return Colors.goldDark;
-    case 'refund':
-      return '#2F6F62';
-  }
+interface SplitRow {
+  id: string;
+  categoryId: string;
+  amountStr: string;
 }
 
-export default function QuickAddModal() {
-  const { state, addTransaction, getSubCategories, addSavedTag } = useMoney();
+const PRIMARY_TABS: Array<{ key: PrimaryTab; label: string; color: string }> = [
+  { key: 'expense', label: 'Expense', color: Colors.terracotta },
+  { key: 'income', label: 'Income', color: Colors.emerald },
+  { key: 'transfer', label: 'Transfer', color: '#4B6580' },
+  { key: 'investment', label: 'Invest', color: Colors.goldDark },
+];
 
-  const defaultExpenseParent =
-    state.categories.find((c) => c.type === 'expense' && !c.parentId)?.id ?? '';
+const CALC_KEYS = [
+  '7', '8', '9', '/',
+  '4', '5', '6', '*',
+  '1', '2', '3', '-',
+  'C', '0', '.', '+',
+] as const;
+
+const QUICK_AMOUNTS = [100, 500, 1000, 2500];
+
+const KEY_LABELS: Record<string, string> = {
+  '/': '÷',
+  '*': '×',
+  '-': '−',
+  '+': '+',
+};
+
+export default function QuickAddModal() {
+  const { state, addTransaction, addTransactionsBatch, getSubCategories, addSavedTag } = useMoney();
+
+  const expenseParents = useMemo(
+    () => state.categories.filter((c) => c.type === 'expense' && !c.parentId),
+    [state.categories]
+  );
+  const incomeParents = useMemo(
+    () => state.categories.filter((c) => c.type === 'income' && !c.parentId),
+    [state.categories]
+  );
+  const investParents = useMemo(
+    () => state.categories.filter((c) => c.type === 'investment' && !c.parentId),
+    [state.categories]
+  );
+
   const defaultBankId =
     state.accounts.find((a) => a.type === 'bank')?.id ?? state.accounts[0]?.id ?? '';
   const defaultCreditOrOtherId =
@@ -51,9 +83,12 @@ export default function QuickAddModal() {
   const defaultInvestId =
     state.accounts.find((a) => a.type === 'investment')?.id ?? defaultCreditOrOtherId;
 
-  const [type, setType] = useState<TransactionType>('expense');
-  const [amountStr, setAmountStr] = useState('0');
-  const [selectedParentId, setSelectedParentId] = useState<string>(defaultExpenseParent);
+  const [primaryTab, setPrimaryTab] = useState<PrimaryTab>('expense');
+  const [isRefund, setIsRefund] = useState(false);
+  const [expression, setExpression] = useState('0');
+  const [showCalc, setShowCalc] = useState(true);
+
+  const [selectedParentId, setSelectedParentId] = useState<string>(expenseParents[0]?.id ?? '');
   const [selectedSubId, setSelectedSubId] = useState<string | null>(null);
   const [accountId, setAccountId] = useState<string>(defaultBankId);
   const [toAccountId, setToAccountId] = useState<string>(defaultCreditOrOtherId);
@@ -62,33 +97,72 @@ export default function QuickAddModal() {
   const [customTagInput, setCustomTagInput] = useState('');
   const [note, setNote] = useState('');
   const [dayOffset, setDayOffset] = useState<0 | -1>(0);
+  const [receiptUri, setReceiptUri] = useState<string | undefined>(undefined);
 
-  const categoryKind =
-    type === 'income' ? 'income' : type === 'investment' ? 'investment' : 'expense';
+  // Split Expense state
+  const [splitMode, setSplitMode] = useState(false);
+  const [splits, setSplits] = useState<SplitRow[]>(() => [
+    { id: 'sp_1', categoryId: expenseParents[0]?.id ?? '', amountStr: '' },
+    { id: 'sp_2', categoryId: expenseParents[1]?.id ?? expenseParents[0]?.id ?? '', amountStr: '' },
+  ]);
 
-  const parentCategories = useMemo(
-    () => state.categories.filter((c) => c.type === categoryKind && !c.parentId),
-    [state.categories, categoryKind]
-  );
+  const effectiveType: TransactionType =
+    primaryTab === 'expense' && isRefund ? 'refund' : primaryTab;
+
+  const parentCategories =
+    primaryTab === 'income'
+      ? incomeParents
+      : primaryTab === 'investment'
+        ? investParents
+        : expenseParents;
 
   const subCategories = useMemo(
     () => (selectedParentId ? getSubCategories(selectedParentId) : []),
     [selectedParentId, getSubCategories]
   );
 
-  const handleTypeChange = (next: TransactionType) => {
-    setType(next);
-    setSelectedSubId(null);
-    const nextKind =
-      next === 'income' ? 'income' : next === 'investment' ? 'investment' : 'expense';
-    const firstParent = state.categories.find((c) => c.type === nextKind && !c.parentId);
-    if (firstParent) setSelectedParentId(firstParent.id);
+  const evaluatedAmount = useMemo(() => evaluateExpression(expression), [expression]);
+  const numericTotal = evaluatedAmount !== null && evaluatedAmount > 0 ? evaluatedAmount : 0;
+  const showPreview = hasPendingOperator(expression) && evaluatedAmount !== null;
 
-    if (next === 'investment') {
-      setToAccountId(defaultInvestId);
-    } else if (next === 'transfer') {
-      setToAccountId(defaultCreditOrOtherId);
+  const splitAllocated = useMemo(
+    () =>
+      splits.reduce((sum, row) => {
+        const val = Number(row.amountStr.replace(/[^0-9.]/g, ''));
+        return sum + (Number.isFinite(val) ? val : 0);
+      }, 0),
+    [splits]
+  );
+  const splitRemaining = Math.round((numericTotal - splitAllocated) * 100) / 100;
+
+  const accentColor =
+    effectiveType === 'refund'
+      ? '#2F6F62'
+      : PRIMARY_TABS.find((t) => t.key === primaryTab)?.color ?? Colors.emerald;
+
+  const handleTabChange = (next: PrimaryTab) => {
+    setPrimaryTab(next);
+    setSelectedSubId(null);
+    if (next !== 'expense') {
+      setIsRefund(false);
+      setSplitMode(false);
     }
+    const nextParents =
+      next === 'income' ? incomeParents : next === 'investment' ? investParents : expenseParents;
+    if (nextParents[0]) setSelectedParentId(nextParents[0].id);
+
+    if (next === 'investment') setToAccountId(defaultInvestId);
+    else if (next === 'transfer') setToAccountId(defaultCreditOrOtherId);
+  };
+
+  const handleCalcPress = (token: string) => {
+    if (token === '=') {
+      if (evaluatedAmount !== null && evaluatedAmount >= 0) {
+        setExpression(String(evaluatedAmount));
+      }
+      return;
+    }
+    setExpression((prev) => appendCalcToken(prev, token));
   };
 
   const toggleTag = (tag: string) => {
@@ -105,63 +179,153 @@ export default function QuickAddModal() {
     setCustomTagInput('');
   };
 
-  const handleKeyPress = (key: (typeof KEYPAD)[number]) => {
-    if (key === 'del') {
-      setAmountStr((prev) => (prev.length <= 1 ? '0' : prev.slice(0, -1)));
-      return;
+  const handlePickReceipt = async () => {
+    try {
+      // Loaded dynamically via helper so bundling stays resilient across platforms
+      const ImagePicker = await import('expo-image-picker');
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('Permission needed', 'Allow photo library access to attach a receipt.');
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        quality: 0.75,
+      });
+      if (!result.canceled && result.assets[0]?.uri) {
+        setReceiptUri(result.assets[0].uri);
+      }
+    } catch {
+      Alert.alert(
+        'Receipt picker unavailable',
+        'Run npx expo install expo-image-picker when online to enable native gallery & camera capture.'
+      );
     }
-    if (key === '.') {
-      setAmountStr((prev) => (prev.includes('.') ? prev : `${prev}.`));
-      return;
-    }
-    setAmountStr((prev) => {
-      if (prev === '0') return key;
-      if (prev.includes('.') && prev.split('.')[1].length >= 2) return prev;
-      if (prev.length >= 9) return prev;
-      return `${prev}${key}`;
-    });
   };
 
-  const numericAmount = Number(amountStr);
-  const needsToAccount = type === 'transfer' || type === 'investment';
+  const handleTakeReceiptPhoto = async () => {
+    try {
+      const ImagePicker = await import('expo-image-picker');
+      const permission = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('Permission needed', 'Allow camera access to capture a receipt.');
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({
+        allowsEditing: true,
+        quality: 0.75,
+      });
+      if (!result.canceled && result.assets[0]?.uri) {
+        setReceiptUri(result.assets[0].uri);
+      }
+    } catch {
+      Alert.alert(
+        'Camera unavailable',
+        'Run npx expo install expo-image-picker when online to enable native camera capture.'
+      );
+    }
+  };
+
+  const splitEvenly = () => {
+    if (numericTotal <= 0 || splits.length === 0) return;
+    const each = Math.floor((numericTotal / splits.length) * 100) / 100;
+    const remainder = Math.round((numericTotal - each * splits.length) * 100) / 100;
+    setSplits((prev) =>
+      prev.map((row, idx) => ({
+        ...row,
+        amountStr: String(idx === 0 ? Math.round((each + remainder) * 100) / 100 : each),
+      }))
+    );
+  };
+
+  const addSplitRow = () => {
+    const nextCat = expenseParents[splits.length % expenseParents.length]?.id ?? expenseParents[0]?.id ?? '';
+    setSplits((prev) => [...prev, { id: generateId('sp'), categoryId: nextCat, amountStr: '' }]);
+  };
+
+  const updateSplitRow = (id: string, patch: Partial<SplitRow>) => {
+    setSplits((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+  };
+
+  const removeSplitRow = (id: string) => {
+    if (splits.length <= 2) return;
+    setSplits((prev) => prev.filter((r) => r.id !== id));
+  };
+
+  const needsToAccount = effectiveType === 'transfer' || effectiveType === 'investment';
+  const splitValid =
+    !splitMode ||
+    (splits.length >= 2 &&
+      Math.abs(splitRemaining) < 0.01 &&
+      splits.every((r) => Number(r.amountStr) > 0 && Boolean(r.categoryId)));
+
   const canSave =
-    Number.isFinite(numericAmount) &&
-    numericAmount > 0 &&
+    numericTotal > 0 &&
     Boolean(accountId) &&
-    (!needsToAccount || (Boolean(toAccountId) && toAccountId !== accountId));
+    (!needsToAccount || (Boolean(toAccountId) && toAccountId !== accountId)) &&
+    splitValid;
 
   const saveEntry = () => {
     if (!canSave) return;
+    const entryDate = toDateKey(addDays(new Date(), dayOffset));
+
+    if (splitMode && primaryTab === 'expense' && !isRefund) {
+      const splitGroupId = generateId('split');
+      const items: NewTransactionInput[] = splits.map((row) => {
+        const cat = state.categories.find((c) => c.id === row.categoryId);
+        const amt = Math.round(Number(row.amountStr) * 100) / 100;
+        return {
+          type: 'expense',
+          amount: amt,
+          categoryId: row.categoryId,
+          accountId,
+          spendIntent,
+          tags: selectedTags,
+          splitGroupId,
+          receiptUri,
+          title: note.trim() ? `${note.trim()} (${cat?.name ?? 'Split'})` : cat?.name ?? 'Split Expense',
+          note: note.trim() || `Split bill · ${splits.length} parts`,
+          date: entryDate,
+        };
+      });
+      addTransactionsBatch(
+        items,
+        `Saved split ${formatCurrency(numericTotal, state.currency, { hide: state.hideAmounts })} (${items.length} categories)`
+      );
+      router.back();
+      return;
+    }
+
     const effectiveCategoryId =
-      type === 'transfer' ? undefined : selectedSubId ?? selectedParentId;
+      effectiveType === 'transfer' ? undefined : selectedSubId ?? selectedParentId;
     const cat = state.categories.find((c) => c.id === effectiveCategoryId);
 
     const fallbackTitle =
-      type === 'transfer'
+      effectiveType === 'transfer'
         ? 'Self-Transfer'
-        : type === 'investment'
+        : effectiveType === 'investment'
           ? cat?.name ?? 'Investment Move'
-          : type === 'refund'
+          : effectiveType === 'refund'
             ? `${cat?.name ?? 'Expense'} Refund`
-            : cat?.name ?? TRANSACTION_TYPE_META[type].label;
+            : cat?.name ?? TRANSACTION_TYPE_META[effectiveType].label;
 
     addTransaction({
-      type,
-      amount: Math.round(numericAmount * 100) / 100,
+      type: effectiveType,
+      amount: Math.round(numericTotal * 100) / 100,
       categoryId: effectiveCategoryId,
       parentCategoryId: selectedSubId ? selectedParentId : undefined,
       accountId,
       toAccountId: needsToAccount ? toAccountId : undefined,
-      spendIntent: type === 'expense' || type === 'refund' ? spendIntent : undefined,
+      spendIntent: effectiveType === 'expense' || effectiveType === 'refund' ? spendIntent : undefined,
       tags: selectedTags,
+      receiptUri,
       title: note.trim() ? note.trim() : fallbackTitle,
       note: note.trim() ? note.trim() : undefined,
-      date: toDateKey(addDays(new Date(), dayOffset)),
+      date: entryDate,
     });
     router.back();
   };
-
-  const accentColor = getTypeAccent(type);
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
@@ -171,84 +335,297 @@ export default function QuickAddModal() {
 
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Quick Entry</Text>
-        <Pressable
-          onPress={() => router.back()}
-          accessibilityRole="button"
-          accessibilityLabel="Close quick entry"
-          hitSlop={8}
-          style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.7 }]}>
-          <AppIcon name="close" size={20} color={Colors.charcoal} />
-        </Pressable>
+        <View style={styles.headerRight}>
+          <Pressable
+            onPress={() => setShowCalc((v) => !v)}
+            hitSlop={6}
+            style={[styles.headerIconBtn, showCalc && styles.headerIconBtnActive]}>
+            <AppIcon name="calculator" size={18} color={showCalc ? Colors.emerald : Colors.charcoal} />
+          </Pressable>
+          <Pressable
+            onPress={() => router.back()}
+            accessibilityRole="button"
+            accessibilityLabel="Close quick entry"
+            hitSlop={6}
+            style={styles.headerIconBtn}>
+            <AppIcon name="close" size={20} color={Colors.charcoal} />
+          </Pressable>
+        </View>
       </View>
 
       <ScrollView
         contentContainerStyle={styles.scrollBody}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled">
-        {/* 5 Accounting Type Pills */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.typeScroll}>
-          {TYPES_ORDER.map((t) => {
-            const active = type === t;
-            const c = getTypeAccent(t);
+        {/* Clean 4-Segment Toggle: Expense | Income | Transfer | Investment */}
+        <View style={styles.segmentTrack}>
+          {PRIMARY_TABS.map((tab) => {
+            const active = primaryTab === tab.key;
             return (
               <Pressable
-                key={t}
-                onPress={() => handleTypeChange(t)}
+                key={tab.key}
+                onPress={() => handleTabChange(tab.key)}
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
-                style={[styles.typeBtn, active && { backgroundColor: c, borderColor: c }]}>
-                <Text style={[styles.typeText, active && { color: Colors.white }]}>
-                  {TRANSACTION_TYPE_META[t].shortLabel}
+                style={[styles.segmentBtn, active && { backgroundColor: tab.color }]}>
+                <Text style={[styles.segmentText, active && { color: Colors.white }]}>
+                  {tab.label}
                 </Text>
               </Pressable>
             );
           })}
-        </ScrollView>
-
-        {/* Strict Accounting Rule Hint */}
-        <View style={styles.ruleHintBar}>
-          <AppIcon name="info" size={14} color={accentColor} />
-          <Text style={[styles.ruleHintText, { color: accentColor }]} numberOfLines={2}>
-            {TRANSACTION_TYPE_META[type].ruleHint}
-          </Text>
         </View>
 
-        {/* Amount Display */}
-        <View style={styles.amountDisplay}>
-          <Text style={[styles.currencySign, { color: accentColor }]}>{state.currency.symbol}</Text>
-          <Text style={styles.amountValue} numberOfLines={1} adjustsFontSizeToFit>
-            {amountStr}
-          </Text>
-        </View>
-
-        {/* One-tap Preset Chips */}
-        <View style={styles.presetRow}>
-          {QUICK_AMOUNTS.map((val) => (
+        {/* Secondary pills under Expense: Mark as Refund | Split Expense */}
+        {primaryTab === 'expense' ? (
+          <View style={styles.modePillsRow}>
             <Pressable
-              key={val}
-              onPress={() => setAmountStr(String(val))}
-              style={({ pressed }) => [styles.presetChip, pressed && { opacity: 0.72 }]}>
-              <Text style={styles.presetText}>
-                {state.currency.symbol}
-                {val.toLocaleString(state.currency.locale)}
+              onPress={() => {
+                setIsRefund((v) => !v);
+                setSplitMode(false);
+              }}
+              style={[styles.miniToggle, isRefund && styles.refundToggleActive]}>
+              <AppIcon name="undo" size={13} color={isRefund ? Colors.white : '#2F6F62'} />
+              <Text style={[styles.miniToggleText, isRefund && { color: Colors.white }]}>
+                Mark as Refund
               </Text>
             </Pressable>
-          ))}
+
+            <Pressable
+              onPress={() => {
+                setSplitMode((v) => !v);
+                setIsRefund(false);
+              }}
+              style={[styles.miniToggle, splitMode && styles.splitToggleActive]}>
+              <AppIcon name="split" size={13} color={splitMode ? Colors.white : Colors.goldDark} />
+              <Text style={[styles.miniToggleText, splitMode && { color: Colors.white }]}>
+                Split Expense
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {/* Large Amount Display + Live Calculator Preview */}
+        <View style={styles.amountCard}>
+          <View style={styles.amountRow}>
+            <Text style={[styles.currencySign, { color: accentColor }]}>{state.currency.symbol}</Text>
+            <Text style={styles.amountValue} numberOfLines={1} adjustsFontSizeToFit>
+              {formatExpressionDisplay(expression)}
+            </Text>
+          </View>
+          {showPreview ? (
+            <Text style={[styles.calcPreview, { color: accentColor }]}>
+              = {state.currency.symbol}
+              {evaluatedAmount?.toLocaleString(state.currency.locale)}
+            </Text>
+          ) : (
+            <Text style={styles.ruleHint} numberOfLines={1}>
+              {TRANSACTION_TYPE_META[effectiveType].ruleHint}
+            </Text>
+          )}
+
+          {/* One-tap presets */}
+          <View style={styles.presetRow}>
+            {QUICK_AMOUNTS.map((val) => (
+              <Pressable
+                key={val}
+                onPress={() => setExpression(String(val))}
+                style={({ pressed }) => [styles.presetChip, pressed && { opacity: 0.7 }]}>
+                <Text style={styles.presetText}>
+                  {state.currency.symbol}
+                  {val.toLocaleString(state.currency.locale)}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
         </View>
 
-        {/* Parent -> Sub-Category Hierarchy (not used for Self-Transfer) */}
-        {type !== 'transfer' ? (
+        {/* Built-in Lightweight Calculator Keypad (+, -, *, /) */}
+        {showCalc ? (
+          <View style={styles.calcWrap}>
+            <View style={styles.calcGrid}>
+              {CALC_KEYS.map((k) => {
+                const isOp = isOperator(k);
+                return (
+                  <Pressable
+                    key={k}
+                    onPress={() => handleCalcPress(k)}
+                    style={({ pressed }) => [
+                      styles.calcKey,
+                      isOp && styles.calcKeyOp,
+                      k === 'C' && styles.calcKeyClear,
+                      pressed && styles.calcKeyPressed,
+                    ]}>
+                    <Text
+                      style={[
+                        styles.calcKeyText,
+                        isOp && { color: Colors.emerald, fontSize: 22 },
+                        k === 'C' && { color: Colors.terracotta },
+                      ]}>
+                      {KEY_LABELS[k] ?? k}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <View style={styles.calcBottomRow}>
+              <Pressable
+                onPress={() => handleCalcPress('del')}
+                style={({ pressed }) => [styles.calcActionKey, pressed && styles.calcKeyPressed]}>
+                <AppIcon name="backspace" size={20} color={Colors.charcoal} />
+              </Pressable>
+              <Pressable
+                onPress={() => handleCalcPress('=')}
+                style={({ pressed }) => [
+                  styles.calcEqualsKey,
+                  { backgroundColor: showPreview ? accentColor : Colors.surfaceMuted },
+                  pressed && { opacity: 0.85 },
+                ]}>
+                <Text
+                  style={[
+                    styles.calcEqualsText,
+                    { color: showPreview ? Colors.white : Colors.slate },
+                  ]}>
+                  = Evaluate
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
+
+        {/* Quick-Select Account Chip + Date */}
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>
+            {needsToAccount
+              ? 'From Account'
+              : effectiveType === 'income' || effectiveType === 'refund'
+                ? 'To Account'
+                : 'Account'}
+          </Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipScroll}>
+            {state.accounts.map((acc) => {
+              const active = accountId === acc.id;
+              return (
+                <Pressable
+                  key={acc.id}
+                  onPress={() => setAccountId(acc.id)}
+                  style={[styles.accountChip, active && styles.accountChipActive]}>
+                  <AppIcon name={acc.icon} size={14} color={active ? Colors.white : acc.accentColor} />
+                  <Text style={[styles.accountChipText, active && { color: Colors.white }]}>
+                    {acc.name}
+                  </Text>
+                </Pressable>
+              );
+            })}
+            <Pressable
+              onPress={() => setDayOffset((d) => (d === 0 ? -1 : 0))}
+              style={styles.dateChip}>
+              <AppIcon name="calendar" size={13} color={Colors.emerald} />
+              <Text style={styles.dateChipText}>{dayOffset === 0 ? 'Today' : 'Yesterday'}</Text>
+            </Pressable>
+          </ScrollView>
+        </View>
+
+        {needsToAccount ? (
           <View style={styles.section}>
             <Text style={styles.sectionLabel}>
-              {type === 'investment' ? 'Asset Class' : 'Category'}
+              {effectiveType === 'investment' ? 'Investment Asset Account' : 'Destination Account'}
             </Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.chipScroll}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipScroll}>
+              {state.accounts
+                .filter((acc) => acc.id !== accountId)
+                .map((acc) => {
+                  const active = toAccountId === acc.id;
+                  return (
+                    <Pressable
+                      key={acc.id}
+                      onPress={() => setToAccountId(acc.id)}
+                      style={[
+                        styles.accountChip,
+                        active && { backgroundColor: accentColor, borderColor: accentColor },
+                      ]}>
+                      <Text style={[styles.accountChipText, active && { color: Colors.white }]}>
+                        {acc.name}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+            </ScrollView>
+          </View>
+        ) : null}
+
+        {/* Split Expense Builder OR Parent/Sub-Category Icon Grid */}
+        {splitMode && primaryTab === 'expense' && !isRefund ? (
+          <View style={styles.splitCard}>
+            <View style={styles.splitHeader}>
+              <View>
+                <Text style={styles.splitTitle}>Split Across Categories</Text>
+                <Text
+                  style={[
+                    styles.splitRemaining,
+                    { color: Math.abs(splitRemaining) < 0.01 ? Colors.emerald : Colors.terracotta },
+                  ]}>
+                  {Math.abs(splitRemaining) < 0.01
+                    ? 'Balanced cleanly'
+                    : `${state.currency.symbol}${Math.abs(splitRemaining).toLocaleString(state.currency.locale)} ${splitRemaining > 0 ? 'unallocated' : 'over total'}`}
+                </Text>
+              </View>
+              <Pressable onPress={splitEvenly} style={styles.evenBtn}>
+                <Text style={styles.evenBtnText}>Evenly</Text>
+              </Pressable>
+            </View>
+
+            {splits.map((row, idx) => (
+              <View key={row.id} style={styles.splitRow}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.splitCatScroll}
+                  contentContainerStyle={styles.chipScroll}>
+                  {expenseParents.map((cat) => {
+                    const active = row.categoryId === cat.id;
+                    return (
+                      <Pressable
+                        key={cat.id}
+                        onPress={() => updateSplitRow(row.id, { categoryId: cat.id })}
+                        style={[
+                          styles.splitCatPill,
+                          active && { backgroundColor: cat.color, borderColor: cat.color },
+                        ]}>
+                        <Text style={[styles.splitCatText, active && { color: Colors.white }]}>
+                          {cat.name.split(' ')[0]}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+                <TextInput
+                  value={row.amountStr}
+                  onChangeText={(val) => updateSplitRow(row.id, { amountStr: val })}
+                  keyboardType="numeric"
+                  placeholder={`#${idx + 1} amt`}
+                  placeholderTextColor={Colors.slateLight}
+                  style={styles.splitAmtInput}
+                />
+                {splits.length > 2 ? (
+                  <Pressable onPress={() => removeSplitRow(row.id)} hitSlop={8}>
+                    <AppIcon name="close" size={16} color={Colors.slateLight} />
+                  </Pressable>
+                ) : null}
+              </View>
+            ))}
+
+            <Pressable onPress={addSplitRow} style={styles.addSplitBtn}>
+              <AppIcon name="plus" size={14} color={Colors.emerald} />
+              <Text style={styles.addSplitText}>Add another category</Text>
+            </Pressable>
+          </View>
+        ) : effectiveType !== 'transfer' ? (
+          <View style={styles.section}>
+            <Text style={styles.sectionLabel}>
+              {effectiveType === 'investment' ? 'Asset Class' : 'Category'}
+            </Text>
+            <View style={styles.iconGrid}>
               {parentCategories.map((cat) => {
                 const active = selectedParentId === cat.id;
                 return (
@@ -261,17 +638,25 @@ export default function QuickAddModal() {
                     accessibilityRole="button"
                     accessibilityState={{ selected: active }}
                     style={[
-                      styles.catChip,
-                      active && { backgroundColor: cat.color, borderColor: cat.color },
+                      styles.gridTile,
+                      active && { borderColor: cat.color, backgroundColor: cat.tint },
                     ]}>
-                    <AppIcon name={cat.icon} size={15} color={active ? Colors.white : cat.color} />
-                    <Text style={[styles.catChipLabel, active && { color: Colors.white }]}>
-                      {cat.name}
+                    <View
+                      style={[
+                        styles.gridIconWrap,
+                        { backgroundColor: active ? Colors.surface : cat.tint },
+                      ]}>
+                      <AppIcon name={cat.icon} size={18} color={cat.color} />
+                    </View>
+                    <Text
+                      style={[styles.gridLabel, active && { color: Colors.charcoal, fontWeight: '700' }]}
+                      numberOfLines={1}>
+                      {cat.name.split(' ')[0]}
                     </Text>
                   </Pressable>
                 );
               })}
-            </ScrollView>
+            </View>
 
             {subCategories.length > 0 ? (
               <ScrollView
@@ -303,24 +688,22 @@ export default function QuickAddModal() {
           </View>
         ) : null}
 
-        {/* Separate Need vs Want Toggle (never a category!) */}
-        {type === 'expense' || type === 'refund' ? (
+        {/* Separate Need vs Want Toggle */}
+        {effectiveType === 'expense' || effectiveType === 'refund' ? (
           <View style={styles.needWantRow}>
             <Text style={styles.sectionLabel}>Intent</Text>
             <View style={styles.intentTrack}>
               <Pressable
                 onPress={() => setSpendIntent('need')}
                 style={[styles.intentBtn, spendIntent === 'need' && styles.intentNeedActive]}>
-                <Text
-                  style={[styles.intentText, spendIntent === 'need' && styles.intentTextActive]}>
+                <Text style={[styles.intentText, spendIntent === 'need' && styles.intentTextActive]}>
                   Need
                 </Text>
               </Pressable>
               <Pressable
                 onPress={() => setSpendIntent('want')}
                 style={[styles.intentBtn, spendIntent === 'want' && styles.intentWantActive]}>
-                <Text
-                  style={[styles.intentText, spendIntent === 'want' && styles.intentTextActive]}>
+                <Text style={[styles.intentText, spendIntent === 'want' && styles.intentTextActive]}>
                   Want
                 </Text>
               </Pressable>
@@ -328,75 +711,10 @@ export default function QuickAddModal() {
           </View>
         ) : null}
 
-        {/* Source & Destination Account Pickers */}
-        <View style={styles.section}>
-          <Text style={styles.sectionLabel}>
-            {needsToAccount ? 'From Account' : type === 'income' || type === 'refund' ? 'To Account' : 'Account'}
-          </Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipScroll}>
-            {state.accounts.map((acc) => {
-              const active = accountId === acc.id;
-              return (
-                <Pressable
-                  key={acc.id}
-                  onPress={() => setAccountId(acc.id)}
-                  style={[styles.accountChip, active && styles.accountChipActive]}>
-                  <Text style={[styles.accountChipText, active && { color: Colors.white }]}>
-                    {acc.name}
-                  </Text>
-                </Pressable>
-              );
-            })}
-            <Pressable
-              onPress={() => setDayOffset((d) => (d === 0 ? -1 : 0))}
-              style={styles.dateChip}>
-              <AppIcon name="calendar" size={14} color={Colors.emerald} />
-              <Text style={styles.dateChipText}>{dayOffset === 0 ? 'Today' : 'Yesterday'}</Text>
-            </Pressable>
-          </ScrollView>
-        </View>
-
-        {needsToAccount ? (
-          <View style={styles.section}>
-            <Text style={styles.sectionLabel}>
-              {type === 'investment' ? 'Investment Account' : 'To Account'}
-            </Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.chipScroll}>
-              {state.accounts
-                .filter((acc) => acc.id !== accountId)
-                .map((acc) => {
-                  const active = toAccountId === acc.id;
-                  return (
-                    <Pressable
-                      key={acc.id}
-                      onPress={() => setToAccountId(acc.id)}
-                      style={[
-                        styles.accountChip,
-                        active && { backgroundColor: accentColor, borderColor: accentColor },
-                      ]}>
-                      <Text style={[styles.accountChipText, active && { color: Colors.white }]}>
-                        {acc.name}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-            </ScrollView>
-          </View>
-        ) : null}
-
         {/* Custom Tags */}
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>Tags</Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipScroll}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipScroll}>
             {state.savedTags.map((tag) => {
               const active = selectedTags.includes(tag);
               return (
@@ -436,28 +754,41 @@ export default function QuickAddModal() {
           style={styles.noteInput}
         />
 
-        {/* Custom Thumb-Friendly Keypad */}
-        <View style={styles.keypad}>
-          {KEYPAD.map((k) => (
-            <Pressable
-              key={k}
-              onPress={() => handleKeyPress(k)}
-              accessibilityRole="button"
-              accessibilityLabel={k === 'del' ? 'Backspace' : k}
-              style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}>
-              {k === 'del' ? (
-                <AppIcon name="backspace" size={22} color={Colors.charcoal} />
-              ) : (
-                <Text style={styles.keyText}>{k}</Text>
-              )}
-            </Pressable>
-          ))}
+        {/* Receipt Photo Picker (expo-image-picker) */}
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>Receipt Photo</Text>
+          {receiptUri ? (
+            <View style={styles.receiptBox}>
+              <Image source={{ uri: receiptUri }} style={styles.receiptThumb} contentFit="cover" />
+              <View style={styles.receiptInfo}>
+                <Text style={styles.receiptTitle}>Receipt attached</Text>
+                <Pressable onPress={() => setReceiptUri(undefined)} hitSlop={8}>
+                  <Text style={styles.receiptRemove}>Remove photo</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : (
+            <View style={styles.receiptBtnRow}>
+              <Pressable onPress={handlePickReceipt} style={styles.receiptBtn}>
+                <AppIcon name="image" size={17} color={Colors.emerald} />
+                <Text style={styles.receiptBtnText}>Gallery</Text>
+              </Pressable>
+              <Pressable onPress={handleTakeReceiptPhoto} style={styles.receiptBtn}>
+                <AppIcon name="camera" size={17} color={Colors.emerald} />
+                <Text style={styles.receiptBtnText}>Camera</Text>
+              </Pressable>
+            </View>
+          )}
         </View>
       </ScrollView>
 
       <View style={styles.footer}>
         <PillButton
-          label={`Save ${TRANSACTION_TYPE_META[type].label}`}
+          label={
+            splitMode
+              ? `Save Split (${splits.length})`
+              : `Save ${TRANSACTION_TYPE_META[effectiveType].label}`
+          }
           icon="check"
           disabled={!canSave}
           onPress={saveEntry}
@@ -497,89 +828,191 @@ const styles = StyleSheet.create({
     ...Typography.heading,
     color: Colors.charcoal,
   },
-  closeBtn: {
-    width: 44,
-    height: 44,
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  headerIconBtn: {
+    width: 42,
+    height: 42,
     borderRadius: Radius.pill,
     backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  headerIconBtnActive: {
+    backgroundColor: Colors.emeraldLight,
+    borderColor: '#C4DBD4',
   },
   scrollBody: {
     paddingHorizontal: Spacing.lg,
     gap: Spacing.sm,
-    paddingBottom: Spacing.md,
+    paddingBottom: Spacing.lg,
   },
-  typeScroll: {
-    gap: Spacing.xs,
-  },
-  typeBtn: {
-    minHeight: 40,
-    paddingHorizontal: 14,
+  segmentTrack: {
+    flexDirection: 'row',
+    backgroundColor: Colors.surfaceMuted,
     borderRadius: Radius.pill,
-    backgroundColor: Colors.surface,
+    padding: 4,
     borderWidth: 1,
     borderColor: Colors.border,
+  },
+  segmentBtn: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: Radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  typeText: {
-    ...Typography.caption,
+  segmentText: {
+    fontSize: 12.5,
     fontWeight: '700',
     color: Colors.slate,
   },
-  ruleHintBar: {
+  modePillsRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: Colors.surfaceMuted,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 7,
-    borderRadius: Radius.sm,
-  },
-  ruleHintText: {
-    ...Typography.micro,
-    flex: 1,
-  },
-  amountDisplay: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 2,
-    gap: 6,
-  },
-  currencySign: {
-    fontSize: 30,
-    fontWeight: '600',
-  },
-  amountValue: {
-    fontSize: 44,
-    fontWeight: '700',
-    letterSpacing: -1,
-    fontVariant: ['tabular-nums'],
-    color: Colors.charcoal,
-    maxWidth: '85%',
-  },
-  presetRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
     gap: Spacing.xs,
   },
-  presetChip: {
+  miniToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     paddingHorizontal: 12,
-    paddingVertical: 7,
+    minHeight: 34,
     borderRadius: Radius.pill,
     backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
   },
-  presetText: {
+  refundToggleActive: {
+    backgroundColor: '#2F6F62',
+    borderColor: '#2F6F62',
+  },
+  splitToggleActive: {
+    backgroundColor: Colors.goldDark,
+    borderColor: Colors.goldDark,
+  },
+  miniToggleText: {
+    ...Typography.micro,
+    color: Colors.charcoal,
+  },
+  amountCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    alignItems: 'center',
+    gap: 4,
+  },
+  amountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  currencySign: {
+    fontSize: 28,
+    fontWeight: '600',
+  },
+  amountValue: {
+    fontSize: 38,
+    fontWeight: '700',
+    letterSpacing: -0.8,
+    color: Colors.charcoal,
+    fontVariant: ['tabular-nums'],
+    maxWidth: '88%',
+  },
+  calcPreview: {
     ...Typography.caption,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  ruleHint: {
+    ...Typography.micro,
+    color: Colors.slateLight,
+  },
+  presetRow: {
+    flexDirection: 'row',
+    gap: Spacing.xs,
+    marginTop: 4,
+  },
+  presetChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: Radius.pill,
+    backgroundColor: Colors.surfaceMuted,
+  },
+  presetText: {
+    ...Typography.micro,
+    color: Colors.charcoal,
+    fontVariant: ['tabular-nums'],
+  },
+  calcWrap: {
+    gap: 6,
+  },
+  calcGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 6,
+  },
+  calcKey: {
+    width: '23.4%',
+    minHeight: 48,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calcKeyOp: {
+    backgroundColor: Colors.emeraldLight,
+    borderColor: '#C5DDD6',
+  },
+  calcKeyClear: {
+    backgroundColor: Colors.terracottaLight,
+    borderColor: '#EBD0CB',
+  },
+  calcKeyPressed: {
+    opacity: 0.72,
+    transform: [{ scale: 0.97 }],
+  },
+  calcKeyText: {
+    fontSize: 19,
     fontWeight: '600',
     color: Colors.charcoal,
     fontVariant: ['tabular-nums'],
+  },
+  calcBottomRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  calcActionKey: {
+    width: '23.4%',
+    minHeight: 44,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calcEqualsKey: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: Radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calcEqualsText: {
+    ...Typography.caption,
+    fontWeight: '700',
   },
   section: {
     gap: 6,
@@ -595,21 +1028,72 @@ const styles = StyleSheet.create({
     gap: Spacing.xs,
     paddingRight: Spacing.sm,
   },
-  catChip: {
+  accountChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    minHeight: 40,
-    paddingHorizontal: 13,
+    gap: 5,
+    minHeight: 38,
+    paddingHorizontal: 12,
     borderRadius: Radius.pill,
     backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
   },
-  catChipLabel: {
+  accountChipActive: {
+    backgroundColor: Colors.emerald,
+    borderColor: Colors.emerald,
+  },
+  accountChipText: {
     ...Typography.caption,
     fontWeight: '600',
     color: Colors.charcoal,
+  },
+  dateChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 38,
+    paddingHorizontal: 12,
+    borderRadius: Radius.pill,
+    backgroundColor: Colors.emeraldLight,
+    borderWidth: 1,
+    borderColor: '#C5DDD6',
+  },
+  dateChipText: {
+    ...Typography.caption,
+    fontWeight: '700',
+    color: Colors.emerald,
+  },
+  iconGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  gridTile: {
+    width: '23%',
+    flexGrow: 1,
+    minHeight: 68,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 6,
+    paddingHorizontal: 4,
+    gap: 4,
+  },
+  gridIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gridLabel: {
+    fontSize: 10.5,
+    fontWeight: '500',
+    color: Colors.slate,
   },
   subChip: {
     minHeight: 34,
@@ -631,11 +1115,89 @@ const styles = StyleSheet.create({
   subChipTextActive: {
     color: Colors.white,
   },
+  splitCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: '#EADDC2',
+    padding: Spacing.md,
+    gap: Spacing.sm,
+  },
+  splitHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  splitTitle: {
+    ...Typography.subheading,
+    color: Colors.charcoal,
+    fontSize: 14,
+  },
+  splitRemaining: {
+    ...Typography.micro,
+    marginTop: 2,
+  },
+  evenBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: Radius.pill,
+    backgroundColor: Colors.goldLight,
+  },
+  evenBtnText: {
+    ...Typography.micro,
+    color: Colors.goldDark,
+  },
+  splitRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  splitCatScroll: {
+    flex: 1,
+  },
+  splitCatPill: {
+    minHeight: 34,
+    paddingHorizontal: 10,
+    borderRadius: Radius.pill,
+    backgroundColor: Colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    justifyContent: 'center',
+  },
+  splitCatText: {
+    ...Typography.micro,
+    color: Colors.charcoal,
+  },
+  splitAmtInput: {
+    width: 82,
+    minHeight: 40,
+    borderRadius: Radius.sm,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.borderStrong,
+    paddingHorizontal: 8,
+    fontSize: 14,
+    color: Colors.charcoal,
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
+  },
+  addSplitBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    minHeight: 36,
+    borderRadius: Radius.pill,
+    backgroundColor: Colors.emeraldLight,
+  },
+  addSplitText: {
+    ...Typography.micro,
+    color: Colors.emerald,
+  },
   needWantRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: Spacing.md,
   },
   intentTrack: {
     flexDirection: 'row',
@@ -666,40 +1228,6 @@ const styles = StyleSheet.create({
   },
   intentTextActive: {
     color: Colors.white,
-  },
-  accountChip: {
-    minHeight: 38,
-    paddingHorizontal: 13,
-    borderRadius: Radius.pill,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    justifyContent: 'center',
-  },
-  accountChipActive: {
-    backgroundColor: Colors.emerald,
-    borderColor: Colors.emerald,
-  },
-  accountChipText: {
-    ...Typography.caption,
-    fontWeight: '600',
-    color: Colors.charcoal,
-  },
-  dateChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    minHeight: 38,
-    paddingHorizontal: 13,
-    borderRadius: Radius.pill,
-    backgroundColor: Colors.emeraldLight,
-    borderWidth: 1,
-    borderColor: '#C5DDD6',
-  },
-  dateChipText: {
-    ...Typography.caption,
-    fontWeight: '700',
-    color: Colors.emerald,
   },
   tagChip: {
     minHeight: 34,
@@ -761,32 +1289,56 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: Colors.charcoal,
   },
-  keypad: {
+  receiptBtnRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    rowGap: Spacing.xs,
-    marginTop: 2,
+    gap: Spacing.xs,
   },
-  key: {
-    width: '31.5%',
-    minHeight: 50,
+  receiptBtn: {
+    flex: 1,
+    minHeight: TouchTarget.min,
     borderRadius: Radius.md,
     backgroundColor: Colors.surface,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.borderStrong,
+    borderStyle: 'dashed',
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: Spacing.xs,
   },
-  keyPressed: {
+  receiptBtnText: {
+    ...Typography.caption,
+    fontWeight: '700',
+    color: Colors.emerald,
+  },
+  receiptBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: Spacing.sm,
+  },
+  receiptThumb: {
+    width: 56,
+    height: 56,
+    borderRadius: Radius.sm,
     backgroundColor: Colors.surfaceMuted,
-    transform: [{ scale: 0.97 }],
   },
-  keyText: {
-    fontSize: 21,
-    fontWeight: '600',
+  receiptInfo: {
+    flex: 1,
+    gap: 4,
+  },
+  receiptTitle: {
+    ...Typography.bodyMedium,
     color: Colors.charcoal,
-    fontVariant: ['tabular-nums'],
+  },
+  receiptRemove: {
+    ...Typography.caption,
+    color: Colors.terracotta,
+    fontWeight: '600',
   },
   footer: {
     paddingHorizontal: Spacing.lg,

@@ -6,6 +6,7 @@ import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { UndoToast } from '@/components/ui/UndoToast';
 import { MoneyProvider } from '@/store/MoneyContext';
 import { Colors } from '@/theme/tokens';
 
@@ -46,6 +47,7 @@ export default function RootLayout() {
             <Stack.Screen name="recurring" />
             <Stack.Screen name="export" />
           </Stack>
+          <UndoToast />
         </MoneyProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

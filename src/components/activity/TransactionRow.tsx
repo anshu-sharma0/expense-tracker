@@ -96,7 +96,10 @@ export function TransactionRow({ transaction, onPress, showDate = false }: Trans
         <Text style={styles.meta} numberOfLines={1}>
           {metaParts.join(' · ')}
         </Text>
-        {(transaction.spendIntent || transaction.tags.length > 0) ? (
+        {(transaction.spendIntent ||
+          transaction.tags.length > 0 ||
+          transaction.splitGroupId ||
+          transaction.receiptUri) ? (
           <View style={styles.badgeRow}>
             {transaction.spendIntent ? (
               <View
@@ -114,6 +117,16 @@ export function TransactionRow({ transaction, onPress, showDate = false }: Trans
                   ]}>
                   {transaction.spendIntent === 'want' ? 'Want' : 'Need'}
                 </Text>
+              </View>
+            ) : null}
+            {transaction.splitGroupId ? (
+              <View style={styles.tagBadge}>
+                <Text style={styles.tagText}>Split</Text>
+              </View>
+            ) : null}
+            {transaction.receiptUri ? (
+              <View style={styles.tagBadge}>
+                <Text style={styles.tagText}>Receipt</Text>
               </View>
             ) : null}
             {transaction.tags.slice(0, 2).map((tag) => (

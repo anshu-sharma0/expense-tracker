@@ -3,9 +3,10 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AppIcon } from '@/components/ui/AppIcon';
 import { Card } from '@/components/ui/Card';
+import { useMoney } from '@/store/MoneyContext';
 import { Colors, Radius, Spacing, Typography } from '@/theme/tokens';
 import { Transaction } from '@/types/finance';
-import { formatMonthLabel, toDateKey } from '@/utils/format';
+import { formatCurrency, formatMonthLabel, toDateKey } from '@/utils/format';
 
 interface MonthCalendarProps {
   year: number;
@@ -18,6 +19,19 @@ interface MonthCalendarProps {
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
+function formatTinyTotal(amount: number, symbol: string, isINR: boolean): string {
+  if (amount <= 0) return '';
+  if (isINR) {
+    if (amount >= 10000000) return `${(amount / 10000000).toFixed(1).replace(/\.0$/, '')}Cr`;
+    if (amount >= 100000) return `${(amount / 100000).toFixed(1).replace(/\.0$/, '')}L`;
+    if (amount >= 1000) return `${(amount / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+  } else {
+    if (amount >= 1000000) return `${(amount / 1000000).toFixed(1).replace(/\.0$/, '')}M`;
+    if (amount >= 1000) return `${(amount / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+  }
+  return `${Math.round(amount)}`;
+}
+
 export function MonthCalendar({
   year,
   monthIndex,
@@ -26,20 +40,33 @@ export function MonthCalendar({
   onSelectDate,
   onChangeMonth,
 }: MonthCalendarProps) {
+  const { state } = useMoney();
   const todayKey = toDateKey(new Date());
+  const isINR = state.currency.code === 'INR';
 
-  const dayMarkers = useMemo(() => {
-    const markers: Record<string, { income: boolean; expense: boolean; investment: boolean }> = {};
+  const dayTotals = useMemo(() => {
+    const map: Record<string, { income: number; expense: number; refund: number; investment: number }> = {};
     for (const tx of transactions) {
-      if (!markers[tx.date]) {
-        markers[tx.date] = { income: false, expense: false, investment: false };
+      if (!map[tx.date]) {
+        map[tx.date] = { income: 0, expense: 0, refund: 0, investment: 0 };
       }
-      if (tx.type === 'income' || tx.type === 'refund') markers[tx.date].income = true;
-      if (tx.type === 'expense') markers[tx.date].expense = true;
-      if (tx.type === 'investment') markers[tx.date].investment = true;
+      if (tx.type === 'income') map[tx.date].income += tx.amount;
+      if (tx.type === 'expense') map[tx.date].expense += tx.amount;
+      if (tx.type === 'refund') map[tx.date].refund += tx.amount;
+      if (tx.type === 'investment') map[tx.date].investment += tx.amount;
     }
-    return markers;
+    return map;
   }, [transactions]);
+
+  const monthSummary = useMemo(() => {
+    let totalIn = 0;
+    let totalOut = 0;
+    for (const d of Object.values(dayTotals)) {
+      totalIn += d.income;
+      totalOut += Math.max(0, d.expense - d.refund);
+    }
+    return { totalIn, totalOut };
+  }, [dayTotals]);
 
   const cells = useMemo(() => {
     const firstDay = new Date(year, monthIndex, 1).getDay();
@@ -70,11 +97,15 @@ export function MonthCalendar({
 
         <View style={styles.monthTitleWrap}>
           <Text style={styles.monthTitle}>{formatMonthLabel(year, monthIndex)}</Text>
-          {selectedDate ? (
-            <Pressable onPress={() => onSelectDate(null)} hitSlop={8}>
-              <Text style={styles.clearText}>Show all days</Text>
-            </Pressable>
-          ) : null}
+          <View style={styles.monthMiniTotals}>
+            <Text style={[styles.miniSum, { color: Colors.emerald }]}>
+              +{formatCurrency(monthSummary.totalIn, state.currency, { hide: state.hideAmounts, compact: true })}
+            </Text>
+            <Text style={styles.miniDot}>·</Text>
+            <Text style={[styles.miniSum, { color: Colors.terracotta }]}>
+              −{formatCurrency(monthSummary.totalOut, state.currency, { hide: state.hideAmounts, compact: true })}
+            </Text>
+          </View>
         </View>
 
         <Pressable
@@ -86,6 +117,12 @@ export function MonthCalendar({
           <AppIcon name="chevronRight" size={18} color={Colors.charcoal} />
         </Pressable>
       </View>
+
+      {selectedDate ? (
+        <Pressable onPress={() => onSelectDate(null)} style={styles.clearDayPill} hitSlop={6}>
+          <Text style={styles.clearText}>Showing {selectedDate} · Tap to show entire month</Text>
+        </Pressable>
+      ) : null}
 
       <View style={styles.weekdayRow}>
         {WEEKDAYS.map((w, idx) => (
@@ -102,7 +139,10 @@ export function MonthCalendar({
           }
           const isSelected = selectedDate === cell.dateKey;
           const isToday = todayKey === cell.dateKey;
-          const marker = dayMarkers[cell.dateKey];
+          const totals = dayTotals[cell.dateKey];
+          const netOut = totals ? Math.max(0, totals.expense - totals.refund) : 0;
+          const inAmount = totals ? totals.income : 0;
+          const hasInvest = (totals?.investment ?? 0) > 0;
 
           return (
             <View key={cell.key} style={styles.cellWrap}>
@@ -117,38 +157,64 @@ export function MonthCalendar({
                   isSelected && styles.selectedCell,
                   pressed && { opacity: 0.75 },
                 ]}>
-                <Text
-                  style={[
-                    styles.dayText,
-                    isToday && !isSelected && styles.todayText,
-                    isSelected && styles.selectedText,
-                  ]}>
-                  {cell.day}
-                </Text>
-                <View style={styles.dotsRow}>
-                  {marker?.income ? (
+                <View style={styles.dayTopRow}>
+                  <Text
+                    style={[
+                      styles.dayText,
+                      isToday && !isSelected && styles.todayText,
+                      isSelected && styles.selectedText,
+                    ]}>
+                    {cell.day}
+                  </Text>
+                  {hasInvest ? (
                     <View
                       style={[
-                        styles.dot,
-                        { backgroundColor: isSelected ? '#B9F0DE' : Colors.emerald },
-                      ]}
-                    />
-                  ) : null}
-                  {marker?.expense ? (
-                    <View
-                      style={[
-                        styles.dot,
-                        { backgroundColor: isSelected ? '#FFD3CB' : Colors.terracotta },
-                      ]}
-                    />
-                  ) : null}
-                  {marker?.investment ? (
-                    <View
-                      style={[
-                        styles.dot,
+                        styles.investDot,
                         { backgroundColor: isSelected ? '#F7E2B2' : Colors.gold },
                       ]}
                     />
+                  ) : null}
+                </View>
+
+                <View style={styles.totalsCol}>
+                  {inAmount > 0 ? (
+                    state.hideAmounts ? (
+                      <View
+                        style={[
+                          styles.maskDot,
+                          { backgroundColor: isSelected ? '#B9F0DE' : Colors.emerald },
+                        ]}
+                      />
+                    ) : (
+                      <Text
+                        style={[
+                          styles.tinyAmt,
+                          { color: isSelected ? '#B9F0DE' : Colors.emerald },
+                        ]}
+                        numberOfLines={1}>
+                        +{formatTinyTotal(inAmount, state.currency.symbol, isINR)}
+                      </Text>
+                    )
+                  ) : null}
+
+                  {netOut > 0 ? (
+                    state.hideAmounts ? (
+                      <View
+                        style={[
+                          styles.maskDot,
+                          { backgroundColor: isSelected ? '#FFD3CB' : Colors.terracotta },
+                        ]}
+                      />
+                    ) : (
+                      <Text
+                        style={[
+                          styles.tinyAmt,
+                          { color: isSelected ? '#FFD3CB' : Colors.terracotta },
+                        ]}
+                        numberOfLines={1}>
+                        −{formatTinyTotal(netOut, state.currency.symbol, isINR)}
+                      </Text>
+                    )
                   ) : null}
                 </View>
               </Pressable>
@@ -163,14 +229,14 @@ export function MonthCalendar({
 const styles = StyleSheet.create({
   card: {
     paddingVertical: Spacing.md,
-    paddingHorizontal: Spacing.sm,
+    paddingHorizontal: 6,
   },
   monthHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: Spacing.xs,
-    marginBottom: Spacing.sm,
+    marginBottom: Spacing.xs,
   },
   monthTitleWrap: {
     alignItems: 'center',
@@ -180,8 +246,31 @@ const styles = StyleSheet.create({
     ...Typography.subheading,
     color: Colors.charcoal,
   },
+  monthMiniTotals: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  miniSum: {
+    fontSize: 11,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  miniDot: {
+    color: Colors.slateLight,
+    fontSize: 11,
+  },
+  clearDayPill: {
+    alignSelf: 'center',
+    backgroundColor: Colors.emeraldLight,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radius.pill,
+    marginBottom: Spacing.xs,
+  },
   clearText: {
-    ...Typography.micro,
+    fontSize: 11,
+    fontWeight: '600',
     color: Colors.emerald,
   },
   navBtn: {
@@ -202,31 +291,42 @@ const styles = StyleSheet.create({
   },
   cellWrap: {
     width: '14.2857%',
-    alignItems: 'center',
+    paddingHorizontal: 1.5,
     marginVertical: 2,
+    alignItems: 'center',
   },
   weekday: {
     ...Typography.micro,
     color: Colors.slateLight,
   },
   dayCell: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+    width: '100%',
+    minHeight: 54,
+    borderRadius: 11,
     alignItems: 'center',
-    justifyContent: 'center',
+    paddingTop: 5,
+    paddingBottom: 3,
+    paddingHorizontal: 1,
+    backgroundColor: '#FCFBF9',
+    borderWidth: 1,
+    borderColor: '#F3F0EA',
   },
   todayCell: {
     backgroundColor: Colors.emeraldLight,
-    borderWidth: 1,
     borderColor: '#C5DDD6',
   },
   selectedCell: {
     backgroundColor: Colors.emerald,
+    borderColor: Colors.emerald,
+  },
+  dayTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
   },
   dayText: {
-    fontSize: 14,
-    fontWeight: '500',
+    fontSize: 12,
+    fontWeight: '600',
     color: Colors.charcoal,
     fontVariant: ['tabular-nums'],
   },
@@ -238,16 +338,28 @@ const styles = StyleSheet.create({
     color: Colors.white,
     fontWeight: '700',
   },
-  dotsRow: {
-    flexDirection: 'row',
-    gap: 3,
-    height: 5,
-    marginTop: 2,
-    alignItems: 'center',
-  },
-  dot: {
+  investDot: {
     width: 4,
     height: 4,
     borderRadius: 2,
+  },
+  totalsCol: {
+    marginTop: 2,
+    alignItems: 'center',
+    gap: 1,
+    minHeight: 22,
+    justifyContent: 'center',
+  },
+  tinyAmt: {
+    fontSize: 8.5,
+    lineHeight: 10,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    letterSpacing: -0.2,
+  },
+  maskDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
   },
 });
