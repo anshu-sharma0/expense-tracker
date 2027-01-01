@@ -148,6 +148,11 @@ export function createSeedState(): MoneyState {
   const daysAgo = (n: number) => toDateKey(addDays(now, -n));
   const daysAhead = (n: number) => toDateKey(addDays(now, n));
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const prevMonthDate = (day: number) => {
+    const pm = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const maxDay = new Date(pm.getFullYear(), pm.getMonth() + 1, 0).getDate();
+    return toDateKey(new Date(pm.getFullYear(), pm.getMonth(), Math.min(day, maxDay)));
+  };
   const onDayOfMonth = (day: number) => {
     const safeDay = Math.min(day, Math.max(1, now.getDate()));
     return toDateKey(new Date(now.getFullYear(), now.getMonth(), safeDay));
@@ -208,8 +213,81 @@ export function createSeedState(): MoneyState {
       tags: ['Home'],
       title: 'Apartment Rent',
       note: 'Monthly lease transfer',
-      date: onDayOfMonth(2),
-      createdAt: addDays(monthStart, 1).toISOString(),
+      date: onDayOfMonth(1),
+      createdAt: addDays(monthStart, 0).toISOString(),
+      updatedAt: nowIso,
+    },
+    {
+      id: 'tx_4b',
+      type: 'expense',
+      amount: 3200,
+      categoryId: 'cat_health_fitness',
+      parentCategoryId: 'cat_health_parent',
+      accountId: 'acc_bank',
+      spendIntent: 'need',
+      tags: [],
+      title: 'Fitness Studio Renewal',
+      note: 'Monthly wellness pass',
+      date: onDayOfMonth(1),
+      createdAt: addDays(monthStart, 0).toISOString(),
+      updatedAt: nowIso,
+    },
+    {
+      id: 'tx_4c',
+      type: 'expense',
+      amount: 1200,
+      categoryId: 'cat_commute_metro',
+      parentCategoryId: 'cat_commute_parent',
+      accountId: 'acc_wallet',
+      spendIntent: 'need',
+      tags: ['Office'],
+      title: 'Metro Card Top-up',
+      note: 'Monthly commute pass',
+      date: onDayOfMonth(1),
+      createdAt: addDays(monthStart, 0).toISOString(),
+      updatedAt: nowIso,
+    },
+    {
+      id: 'tx_4d',
+      type: 'expense',
+      amount: 1800,
+      categoryId: 'cat_ent_subs',
+      parentCategoryId: 'cat_entertainment_parent',
+      accountId: 'acc_credit',
+      spendIntent: 'want',
+      tags: [],
+      title: 'Streaming & Music Bundle',
+      note: 'Monthly entertainment plan',
+      date: onDayOfMonth(1),
+      createdAt: addDays(monthStart, 0).toISOString(),
+      updatedAt: nowIso,
+    },
+    {
+      id: 'tx_4e',
+      type: 'expense',
+      amount: 1500,
+      categoryId: 'cat_shopping_parent',
+      accountId: 'acc_credit',
+      spendIntent: 'want',
+      tags: [],
+      title: 'Daily Essentials & Care',
+      note: 'Skincare refill',
+      date: onDayOfMonth(1),
+      createdAt: addDays(monthStart, 0).toISOString(),
+      updatedAt: nowIso,
+    },
+    {
+      id: 'tx_4f',
+      type: 'expense',
+      amount: 500,
+      categoryId: 'cat_edu_parent',
+      accountId: 'acc_wallet',
+      spendIntent: 'need',
+      tags: ['Office'],
+      title: 'Reading Newsletter',
+      note: 'Product research digest',
+      date: onDayOfMonth(1),
+      createdAt: addDays(monthStart, 0).toISOString(),
       updatedAt: nowIso,
     },
     {
@@ -355,6 +433,37 @@ export function createSeedState(): MoneyState {
       createdAt: addDays(now, -8).toISOString(),
       updatedAt: nowIso,
     },
+    // Previous-month day-1 baseline entries so MTD vs last month comparison is immediately meaningful
+    {
+      id: 'tx_prev_1',
+      type: 'expense',
+      amount: 13630,
+      categoryId: 'cat_food_dining_out',
+      parentCategoryId: 'cat_food_parent',
+      accountId: 'acc_credit',
+      spendIntent: 'want',
+      tags: [],
+      title: 'Last Month Start Spend',
+      note: 'Baseline comparison entry',
+      date: prevMonthDate(1),
+      createdAt: `${prevMonthDate(1)}T19:00:00.000Z`,
+      updatedAt: nowIso,
+    },
+    {
+      id: 'tx_prev_2',
+      type: 'expense',
+      amount: 34000,
+      categoryId: 'cat_housing_rent',
+      parentCategoryId: 'cat_housing_parent',
+      accountId: 'acc_bank',
+      spendIntent: 'need',
+      tags: ['Home'],
+      title: 'Previous Month Rent',
+      note: 'Monthly lease transfer',
+      date: prevMonthDate(1),
+      createdAt: `${prevMonthDate(1)}T09:00:00.000Z`,
+      updatedAt: nowIso,
+    },
   ];
 
   transactions.sort((a, b) =>
@@ -374,7 +483,7 @@ export function createSeedState(): MoneyState {
   const goals: SavingsGoal[] = [
     {
       id: 'goal_emergency',
-      name: 'Peace of Mind Fund',
+      name: 'Emergency Fund',
       target: 600000,
       saved: 428000,
       targetDate: daysAhead(160),
