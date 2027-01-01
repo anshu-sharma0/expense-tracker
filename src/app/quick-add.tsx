@@ -1,4 +1,5 @@
 import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import {
@@ -180,50 +181,33 @@ export default function QuickAddModal() {
   };
 
   const handlePickReceipt = async () => {
-    try {
-      // Loaded dynamically via helper so bundling stays resilient across platforms
-      const ImagePicker = await import('expo-image-picker');
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!permission.granted) {
-        Alert.alert('Permission needed', 'Allow photo library access to attach a receipt.');
-        return;
-      }
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsEditing: true,
-        quality: 0.75,
-      });
-      if (!result.canceled && result.assets[0]?.uri) {
-        setReceiptUri(result.assets[0].uri);
-      }
-    } catch {
-      Alert.alert(
-        'Receipt picker unavailable',
-        'Run npx expo install expo-image-picker when online to enable native gallery & camera capture.'
-      );
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert('Permission needed', 'Allow photo library access to attach a receipt.');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      quality: 0.75,
+    });
+    if (!result.canceled && result.assets[0]?.uri) {
+      setReceiptUri(result.assets[0].uri);
     }
   };
 
   const handleTakeReceiptPhoto = async () => {
-    try {
-      const ImagePicker = await import('expo-image-picker');
-      const permission = await ImagePicker.requestCameraPermissionsAsync();
-      if (!permission.granted) {
-        Alert.alert('Permission needed', 'Allow camera access to capture a receipt.');
-        return;
-      }
-      const result = await ImagePicker.launchCameraAsync({
-        allowsEditing: true,
-        quality: 0.75,
-      });
-      if (!result.canceled && result.assets[0]?.uri) {
-        setReceiptUri(result.assets[0].uri);
-      }
-    } catch {
-      Alert.alert(
-        'Camera unavailable',
-        'Run npx expo install expo-image-picker when online to enable native camera capture.'
-      );
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert('Permission needed', 'Allow camera access to capture a receipt.');
+      return;
+    }
+    const result = await ImagePicker.launchCameraAsync({
+      allowsEditing: true,
+      quality: 0.75,
+    });
+    if (!result.canceled && result.assets[0]?.uri) {
+      setReceiptUri(result.assets[0].uri);
     }
   };
 
