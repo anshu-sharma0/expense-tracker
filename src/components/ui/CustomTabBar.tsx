@@ -2,10 +2,12 @@ import { router } from 'expo-router';
 import { BottomTabBarProps } from 'expo-router/js-tabs';
 import React from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
 import { AppIcon } from '@/components/ui/AppIcon';
 import { Colors, FloatingShadow, Radius, Spacing, TabBarShadow, TouchTarget } from '@/theme/tokens';
-import { AppIconName } from '@/types/finance';
+import type { AppIconName } from '@/types/finance';
+import { triggerLightTap, triggerMediumTap } from '@/utils/haptics';
 
 const TAB_CONFIG: Record<string, { label: string; icon: AppIconName }> = {
   index: { label: 'Home', icon: 'home' },
@@ -14,8 +16,28 @@ const TAB_CONFIG: Record<string, { label: string; icon: AppIconName }> = {
   more: { label: 'More', icon: 'more' },
 };
 
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
 export function CustomTabBar({ state, descriptors, emitter, navigateToTab, insets }: BottomTabBarProps) {
   const bottomPadding = Math.max(insets.bottom, Platform.OS === 'web' ? 12 : 10);
+  const fabScale = useSharedValue(1);
+
+  const fabAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: fabScale.value }],
+  }));
+
+  const handleFabPressIn = () => {
+    fabScale.value = withSpring(0.9, { damping: 14, stiffness: 320 });
+  };
+
+  const handleFabPressOut = () => {
+    fabScale.value = withSpring(1, { damping: 12, stiffness: 260 });
+  };
+
+  const handleFabPress = () => {
+    triggerMediumTap();
+    router.push('/quick-add');
+  };
 
   const renderTab = (routeIndex: number) => {
     const route = state.routes[routeIndex];
@@ -34,6 +56,7 @@ export function CustomTabBar({ state, descriptors, emitter, navigateToTab, inset
       });
 
       if (!isFocused && !event.defaultPrevented) {
+        triggerLightTap();
         navigateToTab(route.key);
       }
     };
@@ -47,7 +70,7 @@ export function CustomTabBar({ state, descriptors, emitter, navigateToTab, inset
         accessibilityState={isFocused ? { selected: true } : {}}
         accessibilityLabel={options.tabBarAccessibilityLabel ?? config.label}
         onPress={onPress}
-        style={({ pressed }) => [styles.tabButton, pressed && { opacity: 0.7 }]}>
+        style={({ pressed }) => [styles.tabButton, pressed && { opacity: 0.72 }]}>
         <View style={[styles.iconWrap, isFocused && styles.iconWrapActive]}>
           <AppIcon name={config.icon} size={21} color={color} />
         </View>
@@ -64,15 +87,17 @@ export function CustomTabBar({ state, descriptors, emitter, navigateToTab, inset
         {renderTab(0)}
         {renderTab(1)}
 
-        {/* Central Raised Floating Quick-Add Slot */}
+        {/* Central Raised Floating Quick-Add Slot with Spring Animation & Haptics */}
         <View style={styles.fabSlot}>
-          <Pressable
-            onPress={() => router.push('/quick-add')}
+          <AnimatedPressable
+            onPress={handleFabPress}
+            onPressIn={handleFabPressIn}
+            onPressOut={handleFabPressOut}
             accessibilityRole="button"
             accessibilityLabel="Quick add transaction"
-            style={({ pressed }) => [styles.fab, pressed && styles.fabPressed]}>
+            style={[styles.fab, fabAnimatedStyle]}>
             <AppIcon name="plus" size={28} color={Colors.white} />
-          </Pressable>
+          </AnimatedPressable>
         </View>
 
         {renderTab(2)}
@@ -140,9 +165,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: -30,
     ...FloatingShadow,
-  },
-  fabPressed: {
-    backgroundColor: Colors.emeraldDark,
-    transform: [{ scale: 0.94 }],
   },
 });

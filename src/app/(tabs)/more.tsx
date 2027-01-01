@@ -11,6 +11,8 @@ import { useMoney } from '@/store/MoneyContext';
 import { Colors, Radius, Spacing, TouchTarget, Typography } from '@/theme/tokens';
 import { AppIconName, CurrencyConfig } from '@/types/finance';
 import { CURRENCIES } from '@/utils/format';
+import { triggerLightTap } from '@/utils/haptics';
+import { computeRecurringSummary, getUdhaarRemainingAmount } from '@/utils/indiaTools';
 
 interface MenuItemProps {
   icon: AppIconName;
@@ -49,13 +51,19 @@ export default function MoreScreen() {
   const { state, totalNetWorth, setCurrency } = useMoney();
 
   const pendingUdhaar = useMemo(() => {
-    const active = state.udhaar.filter((u) => !u.settled);
-    const net = active.reduce((s, u) => s + (u.direction === 'lent' ? u.amount : -u.amount), 0);
-    return { count: active.length, net };
+    let count = 0;
+    let net = 0;
+    for (const u of state.udhaar) {
+      const rem = getUdhaarRemainingAmount(u);
+      if (rem <= 0) continue;
+      count += 1;
+      net += u.direction === 'lent' ? rem : -rem;
+    }
+    return { count, net };
   }, [state.udhaar]);
 
-  const activeRecurringCount = useMemo(
-    () => state.recurring.filter((r) => r.active).length,
+  const recurringSummary = useMemo(
+    () => computeRecurringSummary(state.recurring),
     [state.recurring]
   );
 
@@ -113,7 +121,14 @@ export default function MoreScreen() {
             iconColor="#3C6E71"
             iconBg="#E8F1F2"
             title="Recurring"
-            subtitle={`${activeRecurringCount} scheduled bills & income`}
+            subtitle="Bills, EMIs, OTT & SIP reminders"
+            value={
+              <AmountText
+                value={recurringSummary.totalOutflowMonthly}
+                compact
+                style={styles.badgeAmount}
+              />
+            }
             onPress={() => router.push('/recurring')}
           />
         </Card>
@@ -125,8 +140,8 @@ export default function MoreScreen() {
             icon="export"
             iconColor={Colors.emerald}
             iconBg={Colors.emeraldLight}
-            title="Export Records"
-            subtitle={`CSV & JSON · ${state.transactions.length} transactions`}
+            title="Export Reports"
+            subtitle={`CSV & Printable PDF · ${state.transactions.length} entries`}
             onPress={() => router.push('/export')}
           />
         </Card>
@@ -144,7 +159,10 @@ export default function MoreScreen() {
               return (
                 <Pressable
                   key={code}
-                  onPress={() => setCurrency(code)}
+                  onPress={() => {
+                    triggerLightTap();
+                    setCurrency(code);
+                  }}
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
                   style={[styles.currencyPill, active && styles.currencyPillActive]}>

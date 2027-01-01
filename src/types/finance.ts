@@ -170,6 +170,13 @@ export interface SavingsGoal {
 
 export type UdhaarDirection = 'lent' | 'borrowed';
 
+export interface UdhaarRepayment {
+  id: string;
+  amount: number;
+  date: string; // YYYY-MM-DD
+  note?: string;
+}
+
 export interface UdhaarEntry {
   id: string;
   person: string;
@@ -177,17 +184,21 @@ export interface UdhaarEntry {
   direction: UdhaarDirection; // 'lent' = they owe me, 'borrowed' = I owe them
   dueDate?: string; // YYYY-MM-DD
   note?: string;
+  /** Partial repayment history. Settled automatically when sum(repayments) >= amount. */
+  repayments: UdhaarRepayment[];
   settled: boolean;
   createdAt: string;
 }
 
 export type RecurringFrequency = 'monthly' | 'weekly' | 'yearly';
+export type RecurringCategoryTag = 'bill' | 'emi' | 'subscription' | 'sip' | 'income';
 
 export interface RecurringItem {
   id: string;
   title: string;
   amount: number;
   type: 'expense' | 'income' | 'investment';
+  kind: RecurringCategoryTag;
   categoryId: string;
   accountId: string;
   toAccountId?: string;

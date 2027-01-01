@@ -59,7 +59,8 @@ type Action =
   | { type: 'UPDATE_GOAL'; id: string; patch: Partial<Omit<SavingsGoal, 'id'>> }
   | { type: 'CONTRIBUTE_GOAL'; id: string; amount: number }
   | { type: 'DELETE_GOAL'; id: string }
-  | { type: 'ADD_UDHAAR'; entry: Omit<UdhaarEntry, 'id' | 'createdAt' | 'settled'> }
+  | { type: 'ADD_UDHAAR'; entry: Omit<UdhaarEntry, 'id' | 'createdAt' | 'settled' | 'repayments'> }
+  | { type: 'RECORD_UDHAAR_REPAYMENT'; id: string; amount: number; note?: string }
   | { type: 'TOGGLE_SETTLE_UDHAAR'; id: string }
   | { type: 'DELETE_UDHAAR'; id: string }
   | { type: 'ADD_RECURRING'; item: Omit<RecurringItem, 'id'> }
@@ -290,17 +291,48 @@ function reducer(state: MoneyState, action: Action): MoneyState {
       const entry: UdhaarEntry = {
         ...action.entry,
         id: generateId('ud'),
+        repayments: [],
         settled: false,
         createdAt: toDateKey(new Date()),
       };
       return { ...state, updatedAt: nowIso, udhaar: [entry, ...state.udhaar] };
     }
 
+    case 'RECORD_UDHAAR_REPAYMENT': {
+      // Strictly isolated from accounts, transactions, monthly expenses & budgets!
+      return {
+        ...state,
+        updatedAt: nowIso,
+        udhaar: state.udhaar.map((u) => {
+          if (u.id !== action.id) return u;
+          const cleanAmt = Math.max(0, Math.round(action.amount * 100) / 100);
+          if (cleanAmt <= 0) return u;
+          const nextRepayments = [
+            ...u.repayments,
+            {
+              id: generateId('rep'),
+              amount: cleanAmt,
+              date: toDateKey(new Date()),
+              note: action.note,
+            },
+          ];
+          const totalPaid = nextRepayments.reduce((s, r) => s + r.amount, 0);
+          return {
+            ...u,
+            repayments: nextRepayments,
+            settled: totalPaid >= u.amount - 0.01,
+          };
+        }),
+      };
+    }
+
     case 'TOGGLE_SETTLE_UDHAAR':
       return {
         ...state,
         updatedAt: nowIso,
-        udhaar: state.udhaar.map((u) => (u.id === action.id ? { ...u, settled: !u.settled } : u)),
+        udhaar: state.udhaar.map((u) =>
+          u.id === action.id ? { ...u, settled: !u.settled } : u
+        ),
       };
 
     case 'DELETE_UDHAAR':
@@ -410,7 +442,8 @@ interface MoneyContextValue {
   updateGoal: (id: string, patch: Partial<Omit<SavingsGoal, 'id'>>) => void;
   contributeGoal: (id: string, amount: number) => void;
   deleteGoal: (id: string) => void;
-  addUdhaar: (entry: Omit<UdhaarEntry, 'id' | 'createdAt' | 'settled'>) => void;
+  addUdhaar: (entry: Omit<UdhaarEntry, 'id' | 'createdAt' | 'settled' | 'repayments'>) => void;
+  recordUdhaarRepayment: (id: string, amount: number, note?: string) => void;
   toggleSettleUdhaar: (id: string) => void;
   deleteUdhaar: (id: string) => void;
   addRecurring: (item: Omit<RecurringItem, 'id'>) => void;
@@ -565,7 +598,13 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
   );
   const deleteGoal = useCallback((id: string) => dispatch({ type: 'DELETE_GOAL', id }), []);
   const addUdhaar = useCallback(
-    (entry: Omit<UdhaarEntry, 'id' | 'createdAt' | 'settled'>) => dispatch({ type: 'ADD_UDHAAR', entry }),
+    (entry: Omit<UdhaarEntry, 'id' | 'createdAt' | 'settled' | 'repayments'>) =>
+      dispatch({ type: 'ADD_UDHAAR', entry }),
+    []
+  );
+  const recordUdhaarRepayment = useCallback(
+    (id: string, amount: number, note?: string) =>
+      dispatch({ type: 'RECORD_UDHAAR_REPAYMENT', id, amount, note }),
     []
   );
   const toggleSettleUdhaar = useCallback(
@@ -661,6 +700,7 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
       contributeGoal,
       deleteGoal,
       addUdhaar,
+      recordUdhaarRepayment,
       toggleSettleUdhaar,
       deleteUdhaar,
       addRecurring,
@@ -696,6 +736,7 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
       contributeGoal,
       deleteGoal,
       addUdhaar,
+      recordUdhaarRepayment,
       toggleSettleUdhaar,
       deleteUdhaar,
       addRecurring,

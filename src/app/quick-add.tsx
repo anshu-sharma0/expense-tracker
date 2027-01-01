@@ -27,6 +27,7 @@ import {
   isOperator,
 } from '@/utils/calculator';
 import { addDays, formatCurrency, generateId, toDateKey } from '@/utils/format';
+import { triggerLightTap, triggerSuccessHaptic } from '@/utils/haptics';
 
 type PrimaryTab = 'expense' | 'income' | 'transfer' | 'investment';
 
@@ -142,6 +143,7 @@ export default function QuickAddModal() {
       : PRIMARY_TABS.find((t) => t.key === primaryTab)?.color ?? Colors.emerald;
 
   const handleTabChange = (next: PrimaryTab) => {
+    triggerLightTap();
     setPrimaryTab(next);
     setSelectedSubId(null);
     if (next !== 'expense') {
@@ -277,6 +279,7 @@ export default function QuickAddModal() {
         items,
         `Saved split ${formatCurrency(numericTotal, state.currency, { hide: state.hideAmounts })} (${items.length} categories)`
       );
+      triggerSuccessHaptic();
       router.back();
       return;
     }
@@ -308,6 +311,7 @@ export default function QuickAddModal() {
       note: note.trim() ? note.trim() : undefined,
       date: entryDate,
     });
+    triggerSuccessHaptic();
     router.back();
   };
 

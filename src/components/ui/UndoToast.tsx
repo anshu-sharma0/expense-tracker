@@ -1,10 +1,12 @@
 import React, { useEffect } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/ui/AppIcon';
 import { useMoney } from '@/store/MoneyContext';
 import { Colors, Radius, Spacing, Typography } from '@/theme/tokens';
+import { triggerLightTap } from '@/utils/haptics';
 
 const TOAST_DURATION_MS = 4000;
 
@@ -22,12 +24,15 @@ export function UndoToast() {
 
   if (!toast) return null;
 
-  // Float cleanly above the custom bottom tab bar + raised center FAB
   const bottomOffset = Math.max(insets.bottom, Platform.OS === 'web' ? 12 : 10) + 84;
 
   return (
     <View style={[styles.container, { bottom: bottomOffset }]} pointerEvents="box-none">
-      <View style={styles.pill} accessibilityLiveRegion="polite">
+      <Animated.View
+        entering={FadeInDown.duration(220).springify().damping(18)}
+        exiting={FadeOutDown.duration(180)}
+        style={styles.pill}
+        accessibilityLiveRegion="polite">
         <View style={styles.leftRow}>
           <AppIcon name="checkCircle" size={18} color="#7CE0C3" />
           <Text style={styles.message} numberOfLines={2}>
@@ -35,14 +40,17 @@ export function UndoToast() {
           </Text>
         </View>
         <Pressable
-          onPress={undoLastToast}
+          onPress={() => {
+            triggerLightTap();
+            undoLastToast();
+          }}
           accessibilityRole="button"
           accessibilityLabel="Undo last action"
           hitSlop={8}
           style={({ pressed }) => [styles.undoBtn, pressed && { opacity: 0.72 }]}>
           <Text style={styles.undoText}>{toast.undoLabel ?? 'Undo'}</Text>
         </Pressable>
-      </View>
+      </Animated.View>
     </View>
   );
 }
