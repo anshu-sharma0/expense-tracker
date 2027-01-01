@@ -1,0 +1,228 @@
+export type AppIconName =
+  | 'home'
+  | 'calendar'
+  | 'plus'
+  | 'budgets'
+  | 'more'
+  | 'eye'
+  | 'eyeOff'
+  | 'bank'
+  | 'wallet'
+  | 'card'
+  | 'cash'
+  | 'category'
+  | 'handshake'
+  | 'repeat'
+  | 'export'
+  | 'share'
+  | 'food'
+  | 'coffee'
+  | 'car'
+  | 'fuel'
+  | 'shopping'
+  | 'groceries'
+  | 'homeBill'
+  | 'utility'
+  | 'wifi'
+  | 'health'
+  | 'fitness'
+  | 'travel'
+  | 'entertainment'
+  | 'education'
+  | 'salary'
+  | 'trendingUp'
+  | 'trendingDown'
+  | 'incomeArrow'
+  | 'expenseArrow'
+  | 'transfer'
+  | 'chevronRight'
+  | 'chevronLeft'
+  | 'back'
+  | 'close'
+  | 'check'
+  | 'checkCircle'
+  | 'trash'
+  | 'edit'
+  | 'search'
+  | 'filter'
+  | 'sparkle'
+  | 'star'
+  | 'goal'
+  | 'savings'
+  | 'receipt'
+  | 'tune'
+  | 'backspace'
+  | 'schedule'
+  | 'warning'
+  | 'shield'
+  | 'info';
+
+/**
+ * Strict accounting transaction types:
+ * - income: Adds to account balance & monthly income.
+ * - expense: Subtracts from account balance & counts toward monthly expenses & budgets.
+ * - transfer: Self-transfer between accounts (Bank -> Cash, Bank -> Credit Card bill). Net cash flow = 0.
+ * - investment: Moves money from Bank/source account to an Investment asset. Never counts as expense.
+ * - refund: Reduces the original expense category (negative expense) & adds back to account. Never inflates income.
+ */
+export type TransactionType = 'income' | 'expense' | 'transfer' | 'investment' | 'refund';
+
+export type SpendIntent = 'need' | 'want';
+
+export type AccountType = 'cash' | 'bank' | 'credit' | 'wallet' | 'investment';
+
+export type CategoryKind = 'expense' | 'income' | 'investment';
+
+export interface Account {
+  id: string;
+  name: string;
+  institution: string;
+  type: AccountType;
+  /**
+   * Signed balance:
+   * - Positive for cash/bank/wallet/investment assets.
+   * - Negative for credit card amount owed (e.g., -18450 means ₹18,450 billed/outstanding).
+   */
+  balance: number;
+  includeInTotalBalance: boolean;
+  lastFour?: string;
+  /** Credit-card-specific metadata */
+  creditLimit?: number;
+  billingDate?: number; // Day of month (1-31)
+  dueDate?: number;     // Day of month (1-31)
+  icon: AppIconName;
+  accentColor: string;
+  updatedAt: string;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  type: CategoryKind;
+  /** Undefined for top-level parent categories; points to parent Category.id for sub-categories. */
+  parentId?: string;
+  icon: AppIconName;
+  color: string;
+  tint: string;
+  isCustom?: boolean;
+}
+
+export interface Transaction {
+  id: string;
+  type: TransactionType;
+  /** Always stored as a positive number; accounting sign is determined strictly by `type`. */
+  amount: number;
+  /** Selected category (may be a parent OR a sub-category). */
+  categoryId?: string;
+  /** Optional explicit parent category id when `categoryId` is a sub-category (auto-resolved if omitted). */
+  parentCategoryId?: string;
+  /** Primary account (source for expense/transfer/investment; destination for income/refund). */
+  accountId: string;
+  /** Destination account for `transfer` and `investment` moves. */
+  toAccountId?: string;
+  /** Separate Need vs Want classification for expense/refund tracking (never a category). */
+  spendIntent?: SpendIntent;
+  /** Normalized custom tags without leading `#`, e.g. ['GoaTrip', 'Reimbursable']. */
+  tags: string[];
+  /** Optional reference to an original expense transaction (for refunds). */
+  linkedTransactionId?: string;
+  title: string;
+  note?: string;
+  date: string;      // YYYY-MM-DD
+  createdAt: string; // ISO string
+  updatedAt: string; // ISO string
+}
+
+export interface Budget {
+  id: string;
+  /** Typically a parent expense category id; sub-category spends & refunds roll up automatically. */
+  categoryId: string;
+  limit: number;
+}
+
+export interface SavingsGoal {
+  id: string;
+  name: string;
+  target: number;
+  saved: number;
+  targetDate: string; // YYYY-MM-DD
+  icon: AppIconName;
+  note?: string;
+}
+
+export type UdhaarDirection = 'lent' | 'borrowed';
+
+export interface UdhaarEntry {
+  id: string;
+  person: string;
+  amount: number;
+  direction: UdhaarDirection; // 'lent' = they owe me, 'borrowed' = I owe them
+  dueDate?: string; // YYYY-MM-DD
+  note?: string;
+  settled: boolean;
+  createdAt: string;
+}
+
+export type RecurringFrequency = 'monthly' | 'weekly' | 'yearly';
+
+export interface RecurringItem {
+  id: string;
+  title: string;
+  amount: number;
+  type: 'expense' | 'income' | 'investment';
+  categoryId: string;
+  accountId: string;
+  toAccountId?: string;
+  spendIntent?: SpendIntent;
+  frequency: RecurringFrequency;
+  nextDueDate: string; // YYYY-MM-DD
+  active: boolean;
+  autoPay: boolean;
+}
+
+export interface CurrencyConfig {
+  code: 'INR' | 'USD' | 'EUR' | 'GBP';
+  symbol: string;
+  locale: string;
+}
+
+export interface MoneyState {
+  schemaVersion: number;
+  updatedAt: string;
+  hideAmounts: boolean;
+  currency: CurrencyConfig;
+  accounts: Account[];
+  categories: Category[];
+  /** User's saved custom tags for quick reuse across entries. */
+  savedTags: string[];
+  transactions: Transaction[];
+  budgets: Budget[];
+  goals: SavingsGoal[];
+  udhaar: UdhaarEntry[];
+  recurring: RecurringItem[];
+}
+
+export interface AccountingPeriodMetrics {
+  /** Sum of `income` transactions only. Refunds never inflate income. */
+  income: number;
+  /** Gross sum of `expense` transactions before refunds. */
+  grossExpense: number;
+  /** Sum of `refund` transactions (which offset expenses). */
+  refunds: number;
+  /** Net expense = grossExpense - refunds (can be negative if refund exceeds period spend). */
+  netExpense: number;
+  /** Sum of `investment` transactions (never counted as expense). */
+  investments: number;
+  /** Sum of `transfer` transactions (informational; net cash flow = 0). */
+  transfers: number;
+  /** Operating cash flow = income - netExpense (excludes self-transfers; tracks investments separately). */
+  netCashFlow: number;
+  /** Net spend split by Need vs Want (after refunds tagged need/want). */
+  needExpense: number;
+  wantExpense: number;
+  /**
+   * Net spend per category ID (both sub-category IDs and rolled-up parent category IDs).
+   * Refunds subtract from their category & parent category.
+   */
+  spentByCategory: Record<string, number>;
+}
