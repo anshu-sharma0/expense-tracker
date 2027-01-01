@@ -150,12 +150,20 @@ export interface Budget {
   limit: number;
 }
 
+export type SavingsGoalKind = 'monthly' | 'cumulative';
+
 export interface SavingsGoal {
   id: string;
   name: string;
+  /** 'monthly' auto-links to current cycle's Total Savings and resets each monthStartDay. */
+  kind: SavingsGoalKind;
   target: number;
+  /** Used for 'cumulative' goals; for 'monthly' goals, effective saved is derived from cycle savings. */
   saved: number;
-  targetDate: string; // YYYY-MM-DD
+  /** Optional recurring monthly contribution used to auto-calculate estimated completion date. */
+  monthlyContribution?: number;
+  /** Optional explicit target completion date (YYYY-MM-DD). */
+  targetDate?: string;
   icon: AppIconName;
   note?: string;
 }
@@ -205,6 +213,15 @@ export interface MoneyState {
   categories: Category[];
   /** User's saved custom tags for quick reuse across entries. */
   savedTags: string[];
+  /** Custom Month Start Date (1..28, e.g., 1st or salary day like 5th). */
+  monthStartDay: number;
+  /** Overall monthly budget limit (tracked separately from sum of category budgets). */
+  overallMonthlyBudget: number;
+  /**
+   * Maps `"${cycleKey}:${categoryId}"` -> highest acknowledged threshold alert level
+   * so each threshold alert fires once per category/month cycle.
+   */
+  acknowledgedBudgetAlerts: Record<string, 'info_50' | 'caution_80' | 'limit_100' | 'exceeded'>;
   transactions: Transaction[];
   budgets: Budget[];
   goals: SavingsGoal[];

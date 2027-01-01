@@ -14,7 +14,6 @@ import { SectionHeader } from '@/components/ui/SectionHeader';
 import { useMoney } from '@/store/MoneyContext';
 import { Colors, Spacing } from '@/theme/tokens';
 import {
-  computeBudgetSnapshot,
   computeCategoryDonutSlices,
   computeMonthToDateComparison,
 } from '@/utils/dashboardMetrics';
@@ -24,6 +23,7 @@ export default function HomeScreen() {
   const {
     state,
     totalNetWorth,
+    budgetCycle,
     monthIncome,
     monthExpense,
     spentByCategory,
@@ -37,10 +37,15 @@ export default function HomeScreen() {
     [state.transactions, now]
   );
 
-  const budgetSnapshot = useMemo(
-    () => computeBudgetSnapshot(state.budgets, spentByCategory, now),
-    [state.budgets, spentByCategory, now]
-  );
+  const budgetSnapshot = useMemo(() => {
+    const totalLimit = state.overallMonthlyBudget;
+    const totalSpent = monthExpense;
+    const remaining = totalLimit - totalSpent;
+    const ratio = totalLimit > 0 ? totalSpent / totalLimit : 0;
+    const daysLeft = budgetCycle.daysLeft;
+    const safeDailySpend = remaining > 0 ? Math.round(remaining / daysLeft) : 0;
+    return { totalLimit, totalSpent, remaining, ratio, daysLeft, safeDailySpend };
+  }, [state.overallMonthlyBudget, monthExpense, budgetCycle.daysLeft]);
 
   const donutData = useMemo(
     () => computeCategoryDonutSlices(spentByCategory, state.categories, 5),
@@ -48,14 +53,16 @@ export default function HomeScreen() {
   );
 
   const monthlySavings = monthIncome - monthExpense;
-  const monthlySavingTarget = useMemo(() => {
-    if (monthIncome <= 0) return 50000;
-    return Math.max(10000, Math.round((monthIncome * 0.5) / 1000) * 1000);
-  }, [monthIncome]);
+  const monthlySavingGoal = useMemo(
+    () => state.goals.find((g) => g.kind === 'monthly'),
+    [state.goals]
+  );
+  const monthlySavingTarget = monthlySavingGoal?.target ?? 10000;
 
   const emergencyGoal = useMemo(
     () =>
-      state.goals.find((g) => g.name.toLowerCase().includes('emergency')) ?? state.goals[0],
+      state.goals.find((g) => g.name.toLowerCase().includes('emergency')) ??
+      state.goals.find((g) => g.kind === 'cumulative'),
     [state.goals]
   );
 

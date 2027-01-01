@@ -5,56 +5,126 @@ import { AmountText } from '@/components/ui/AmountText';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { Card } from '@/components/ui/Card';
 import { ProgressBar } from '@/components/ui/ProgressBar';
+import { useMoney } from '@/store/MoneyContext';
 import { Colors, Radius, Spacing, Typography } from '@/theme/tokens';
-import { Budget, Category } from '@/types/finance';
+import type { Budget, Category } from '@/types/finance';
+import { getBudgetThresholdMeta } from '@/utils/budgetCycle';
+import { formatCurrency } from '@/utils/format';
 
 interface BudgetCardProps {
   budget: Budget;
   category: Category;
   spent: number;
+  totalCycleExpense: number;
   onPress: () => void;
 }
 
-export function BudgetCard({ budget, category, spent, onPress }: BudgetCardProps) {
-  const ratio = budget.limit > 0 ? spent / budget.limit : 0;
-  const remaining = budget.limit - spent;
-  const isOver = ratio >= 1;
-  const isWarning = ratio >= 0.8 && ratio < 1;
+export function BudgetCard({
+  budget,
+  category,
+  spent,
+  totalCycleExpense,
+  onPress,
+}: BudgetCardProps) {
+  const { state } = useMoney();
+  const safeSpent = Math.max(0, spent);
+  const exactPct = budget.limit > 0 ? (safeSpent / budget.limit) * 100 : 0;
+  const roundedPct = Math.round(exactPct); // Intentionally NOT capped at 100%
+  const spendSharePct =
+    totalCycleExpense > 0 ? Math.round((safeSpent / totalCycleExpense) * 100) : 0;
 
-  const barColor = isOver ? Colors.terracotta : isWarning ? Colors.gold : Colors.emerald;
-  const statusColor = isOver ? Colors.terracotta : isWarning ? Colors.goldDark : Colors.emerald;
+  const remaining = budget.limit - safeSpent;
+  const isExceeded = exactPct > 100;
+  const meta = getBudgetThresholdMeta(exactPct);
+
+  const overAmountStr = formatCurrency(Math.abs(remaining), state.currency, {
+    hide: state.hideAmounts,
+  });
 
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => [pressed && { opacity: 0.9 }]}>
-      <Card rounded="lg" style={styles.card}>
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${category.name} budget, ${roundedPct}% used`}
+      style={({ pressed }) => [pressed && { opacity: 0.92 }]}>
+      <Card
+        rounded="lg"
+        style={[
+          styles.card,
+          isExceeded && styles.cardExceeded,
+        ]}>
+        {/* Header Row */}
         <View style={styles.topRow}>
           <View style={[styles.iconWrap, { backgroundColor: category.tint }]}>
             <AppIcon name={category.icon} size={20} color={category.color} />
           </View>
+
           <View style={styles.titleCol}>
-            <Text style={styles.name}>{category.name}</Text>
-            <Text style={[styles.statusText, { color: statusColor }]}>
-              {isOver ? 'Over limit' : isWarning ? 'Approaching limit' : `${Math.round(ratio * 100)}% used`}
+            <Text style={styles.name} numberOfLines={1}>
+              {category.name}
             </Text>
+            <View style={styles.badgesRow}>
+              {/* Threshold Alert Badge */}
+              <View
+                style={[
+                  styles.alertBadge,
+                  { backgroundColor: meta.bgColor, borderColor: meta.borderColor },
+                ]}>
+                <Text style={[styles.alertBadgeText, { color: meta.textColor }]}>
+                  {meta.badgeLabel}
+                </Text>
+              </View>
+
+              {/* Separate Spend Share % pill (distinct from Budget Used %) */}
+              <View style={styles.sharePill}>
+                <Text style={styles.shareText}>{spendSharePct}% of spend</Text>
+              </View>
+            </View>
           </View>
+
           <View style={styles.amountCol}>
-            <AmountText value={spent} style={styles.spent} />
+            <AmountText value={safeSpent} style={[styles.spent, isExceeded && { color: '#B84233' }]} />
             <Text style={styles.ofLabel}>
               of <AmountText value={budget.limit} compact style={styles.limitText} />
             </Text>
           </View>
         </View>
 
-        <View style={styles.barWrap}>
-          <ProgressBar progress={ratio} color={barColor} height={8} />
+        {/* Progress Bar (visual track fills cleanly; percentage is NEVER capped at 100%) */}
+        <View style={styles.barSection}>
+          <ProgressBar
+            progress={Math.min(1, exactPct / 100)}
+            color={meta.barColor}
+            trackColor={isExceeded ? '#F3DAD5' : Colors.surfaceMuted}
+            height={9}
+          />
+          {isExceeded ? (
+            <View style={styles.exceededMarker} pointerEvents="none" />
+          ) : null}
         </View>
 
+        {/* Footer with uncapped Budget Used % and exact Over/Remaining amount */}
         <View style={styles.footerRow}>
-          <Text style={styles.footerLabel}>{isOver ? 'Exceeded by' : 'Remaining'}</Text>
-          <AmountText
-            value={Math.abs(remaining)}
-            style={[styles.footerValue, isOver && { color: Colors.terracotta }]}
-          />
+          {isExceeded ? (
+            <View style={styles.exceededMsgRow}>
+              <AppIcon name="warning" size={13} color="#B84233" />
+              <Text style={styles.exceededMsg}>
+                Over budget by {overAmountStr} · {roundedPct}% used
+              </Text>
+            </View>
+          ) : (
+            <>
+              <Text style={styles.usedLabel}>
+                <Text style={[styles.usedStrong, { color: meta.textColor }]}>{roundedPct}% used</Text>
+                {'  ·  '}
+                {remaining === 0 ? 'Limit reached' : 'Remaining'}
+              </Text>
+              <AmountText
+                value={Math.abs(remaining)}
+                style={[styles.footerValue, { color: remaining === 0 ? '#BE5621' : Colors.emerald }]}
+              />
+            </>
+          )}
         </View>
       </Card>
     </Pressable>
@@ -64,6 +134,11 @@ export function BudgetCard({ budget, category, spent, onPress }: BudgetCardProps
 const styles = StyleSheet.create({
   card: {
     padding: Spacing.lg,
+    gap: Spacing.sm,
+  },
+  cardExceeded: {
+    borderColor: '#E6BEB7',
+    backgroundColor: '#FFFDFC',
   },
   topRow: {
     flexDirection: 'row',
@@ -79,15 +154,40 @@ const styles = StyleSheet.create({
   },
   titleCol: {
     flex: 1,
-    gap: 2,
+    minWidth: 0,
+    gap: 4,
   },
   name: {
     ...Typography.subheading,
     color: Colors.charcoal,
   },
-  statusText: {
-    ...Typography.caption,
-    fontSize: 12,
+  badgesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 5,
+    alignItems: 'center',
+  },
+  alertBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+  },
+  alertBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  sharePill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: Radius.pill,
+    backgroundColor: Colors.surfaceMuted,
+  },
+  shareText: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: Colors.slate,
+    fontVariant: ['tabular-nums'],
   },
   amountCol: {
     alignItems: 'flex-end',
@@ -98,31 +198,55 @@ const styles = StyleSheet.create({
     color: Colors.charcoal,
   },
   ofLabel: {
-    fontSize: 12,
+    fontSize: 11.5,
     color: Colors.slate,
   },
   limitText: {
-    fontSize: 12,
+    fontSize: 11.5,
     color: Colors.slate,
     fontWeight: '600',
   },
-  barWrap: {
-    marginTop: Spacing.md,
-    marginBottom: Spacing.xs,
+  barSection: {
+    position: 'relative',
+    justifyContent: 'center',
+  },
+  exceededMarker: {
+    position: 'absolute',
+    right: 0,
+    width: 4,
+    height: 13,
+    borderRadius: 2,
+    backgroundColor: '#9E2E21',
   },
   footerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 2,
+    gap: Spacing.xs,
   },
-  footerLabel: {
+  usedLabel: {
     ...Typography.caption,
     color: Colors.slate,
+    fontSize: 12.5,
+  },
+  usedStrong: {
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   footerValue: {
     ...Typography.caption,
     fontWeight: '700',
-    color: Colors.emerald,
+  },
+  exceededMsgRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    flex: 1,
+  },
+  exceededMsg: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#B84233',
+    fontVariant: ['tabular-nums'],
   },
 });

@@ -471,42 +471,41 @@ export function createSeedState(): MoneyState {
   );
 
   // Parent-level budgets automatically roll up all child sub-categories AND subtract refunds!
+  // Sum = ₹53,600 vs overallMonthlyBudget ₹50,000 (triggers subtle over-allocation warning)
+  // Demonstrates all 4 threshold tiers live on launch: 50% Info, 80% Caution, 100% Limit Reached, >100% Exceeded
   const budgets: Budget[] = [
-    { id: 'b_food', categoryId: 'cat_food_parent', limit: 18000 },
-    { id: 'b_commute', categoryId: 'cat_commute_parent', limit: 6000 },
-    { id: 'b_shopping', categoryId: 'cat_shopping_parent', limit: 10000 },
-    { id: 'b_health', categoryId: 'cat_health_parent', limit: 6500 },
-    { id: 'b_entertainment', categoryId: 'cat_entertainment_parent', limit: 5000 },
-    { id: 'b_travel', categoryId: 'cat_travel_parent', limit: 12000 },
+    { id: 'b_health', categoryId: 'cat_health_parent', limit: 2800 },        // 114% -> Budget Exceeded by ₹400
+    { id: 'b_ent', categoryId: 'cat_entertainment_parent', limit: 1800 },    // 100% -> Limit Reached
+    { id: 'b_housing', categoryId: 'cat_housing_parent', limit: 35000 },     // 97%  -> 80% Caution
+    { id: 'b_food', categoryId: 'cat_food_parent', limit: 5000 },            // 61%  -> 50% Info
+    { id: 'b_commute', categoryId: 'cat_commute_parent', limit: 4000 },      // 30%  -> On Track
+    { id: 'b_shopping', categoryId: 'cat_shopping_parent', limit: 5000 },    // 30%  -> On Track
   ];
 
+  // Pre-configured starter savings goals per spec:
+  // 1. Monthly Saving Goal: ₹10,000/month (auto-linked to current cycle's Total Savings, resets on monthStartDay)
+  // 2. Emergency Fund Goal: ₹1,00,000 (cumulative tracker)
   const goals: SavingsGoal[] = [
+    {
+      id: 'goal_monthly_saving',
+      name: 'Monthly Saving Goal',
+      kind: 'monthly',
+      target: 10000,
+      saved: 0,
+      monthlyContribution: 10000,
+      icon: 'savings',
+      note: 'Auto-linked to this month’s Total Savings',
+    },
     {
       id: 'goal_emergency',
       name: 'Emergency Fund',
-      target: 600000,
-      saved: 428000,
-      targetDate: daysAhead(160),
+      kind: 'cumulative',
+      target: 100000,
+      saved: 62500,
+      monthlyContribution: 10000,
+      targetDate: daysAhead(120),
       icon: 'shield',
-      note: '6 months essential expenses',
-    },
-    {
-      id: 'goal_kyoto',
-      name: 'Kyoto Autumn Retreat',
-      target: 240000,
-      saved: 156000,
-      targetDate: daysAhead(280),
-      icon: 'travel',
-      note: 'Flights, ryokan & dining',
-    },
-    {
-      id: 'goal_watch',
-      name: 'Heirloom Timepiece',
-      target: 180000,
-      saved: 72000,
-      targetDate: daysAhead(365),
-      icon: 'star',
-      note: 'Milestone gift fund',
+      note: 'Cumulative safety cushion',
     },
   ];
 
@@ -614,6 +613,9 @@ export function createSeedState(): MoneyState {
     accounts: createSeedAccounts(nowIso),
     categories: SEED_CATEGORIES,
     savedTags: DEFAULT_SAVED_TAGS,
+    monthStartDay: 1,
+    overallMonthlyBudget: 50000,
+    acknowledgedBudgetAlerts: {},
     transactions,
     budgets,
     goals,

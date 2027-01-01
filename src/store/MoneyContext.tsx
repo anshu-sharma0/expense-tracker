@@ -22,7 +22,13 @@ import {
   normalizeTags,
   resolveCategoryHierarchy,
 } from '@/utils/accounting';
-import { CURRENCIES, formatCurrency, generateId, getMonthKey, toDateKey } from '@/utils/format';
+import {
+  BudgetAlertLevel,
+  BudgetCycleBounds,
+  filterTransactionsInCycle,
+  getBudgetCycleBounds,
+} from '@/utils/budgetCycle';
+import { CURRENCIES, formatCurrency, generateId, toDateKey } from '@/utils/format';
 
 export type NewTransactionInput = Omit<Transaction, 'id' | 'createdAt' | 'updatedAt' | 'tags'> & {
   tags?: string[];
@@ -44,9 +50,13 @@ type Action =
   | { type: 'DELETE_ACCOUNT'; id: string }
   | { type: 'ADD_CATEGORY'; category: Omit<Category, 'id'> }
   | { type: 'ADD_SAVED_TAG'; tag: string }
+  | { type: 'SET_MONTH_START_DAY'; day: number }
+  | { type: 'SET_OVERALL_BUDGET'; limit: number }
+  | { type: 'ACKNOWLEDGE_BUDGET_ALERT'; alertKey: string; level: Exclude<BudgetAlertLevel, 'none'> }
   | { type: 'UPSERT_BUDGET'; categoryId: string; limit: number }
   | { type: 'DELETE_BUDGET'; id: string }
   | { type: 'ADD_GOAL'; goal: Omit<SavingsGoal, 'id'> }
+  | { type: 'UPDATE_GOAL'; id: string; patch: Partial<Omit<SavingsGoal, 'id'>> }
   | { type: 'CONTRIBUTE_GOAL'; id: string; amount: number }
   | { type: 'DELETE_GOAL'; id: string }
   | { type: 'ADD_UDHAAR'; entry: Omit<UdhaarEntry, 'id' | 'createdAt' | 'settled'> }
@@ -194,6 +204,30 @@ function reducer(state: MoneyState, action: Action): MoneyState {
       };
     }
 
+    case 'SET_MONTH_START_DAY':
+      return {
+        ...state,
+        updatedAt: nowIso,
+        monthStartDay: Math.max(1, Math.min(28, Math.round(action.day))),
+      };
+
+    case 'SET_OVERALL_BUDGET':
+      return {
+        ...state,
+        updatedAt: nowIso,
+        overallMonthlyBudget: Math.max(0, Math.round(action.limit)),
+      };
+
+    case 'ACKNOWLEDGE_BUDGET_ALERT':
+      return {
+        ...state,
+        updatedAt: nowIso,
+        acknowledgedBudgetAlerts: {
+          ...state.acknowledgedBudgetAlerts,
+          [action.alertKey]: action.level,
+        },
+      };
+
     case 'UPSERT_BUDGET': {
       const existing = state.budgets.find((b) => b.categoryId === action.categoryId);
       if (existing) {
@@ -225,6 +259,13 @@ function reducer(state: MoneyState, action: Action): MoneyState {
         ...state,
         updatedAt: nowIso,
         goals: [...state.goals, { ...action.goal, id: generateId('goal') }],
+      };
+
+    case 'UPDATE_GOAL':
+      return {
+        ...state,
+        updatedAt: nowIso,
+        goals: state.goals.map((g) => (g.id === action.id ? { ...g, ...action.patch } : g)),
       };
 
     case 'CONTRIBUTE_GOAL':
@@ -335,6 +376,7 @@ interface MoneyContextValue {
   state: MoneyState;
   toast: UndoToastState | null;
   totalNetWorth: number;
+  budgetCycle: BudgetCycleBounds;
   monthMetrics: AccountingPeriodMetrics;
   monthIncome: number;
   monthExpense: number;
@@ -348,6 +390,9 @@ interface MoneyContextValue {
   getAccount: (id?: string) => Account | undefined;
   toggleHideAmounts: () => void;
   setCurrency: (code: CurrencyConfig['code']) => void;
+  setMonthStartDay: (day: number) => void;
+  setOverallMonthlyBudget: (limit: number) => void;
+  acknowledgeBudgetAlert: (alertKey: string, level: Exclude<BudgetAlertLevel, 'none'>) => void;
   addTransaction: (tx: NewTransactionInput, options?: { showToast?: boolean }) => string;
   addTransactionsBatch: (txs: NewTransactionInput[], toastMessage?: string) => string[];
   deleteTransaction: (id: string, options?: { showToast?: boolean }) => void;
@@ -362,6 +407,7 @@ interface MoneyContextValue {
   upsertBudget: (categoryId: string, limit: number) => void;
   deleteBudget: (id: string) => void;
   addGoal: (goal: Omit<SavingsGoal, 'id'>) => void;
+  updateGoal: (id: string, patch: Partial<Omit<SavingsGoal, 'id'>>) => void;
   contributeGoal: (id: string, amount: number) => void;
   deleteGoal: (id: string) => void;
   addUdhaar: (entry: Omit<UdhaarEntry, 'id' | 'createdAt' | 'settled'>) => void;
@@ -489,12 +535,30 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
     []
   );
   const addSavedTag = useCallback((tag: string) => dispatch({ type: 'ADD_SAVED_TAG', tag }), []);
+  const setMonthStartDay = useCallback(
+    (day: number) => dispatch({ type: 'SET_MONTH_START_DAY', day }),
+    []
+  );
+  const setOverallMonthlyBudget = useCallback(
+    (limit: number) => dispatch({ type: 'SET_OVERALL_BUDGET', limit }),
+    []
+  );
+  const acknowledgeBudgetAlert = useCallback(
+    (alertKey: string, level: Exclude<BudgetAlertLevel, 'none'>) =>
+      dispatch({ type: 'ACKNOWLEDGE_BUDGET_ALERT', alertKey, level }),
+    []
+  );
   const upsertBudget = useCallback(
     (categoryId: string, limit: number) => dispatch({ type: 'UPSERT_BUDGET', categoryId, limit }),
     []
   );
   const deleteBudget = useCallback((id: string) => dispatch({ type: 'DELETE_BUDGET', id }), []);
   const addGoal = useCallback((goal: Omit<SavingsGoal, 'id'>) => dispatch({ type: 'ADD_GOAL', goal }), []);
+  const updateGoal = useCallback(
+    (id: string, patch: Partial<Omit<SavingsGoal, 'id'>>) =>
+      dispatch({ type: 'UPDATE_GOAL', id, patch }),
+    []
+  );
   const contributeGoal = useCallback(
     (id: string, amount: number) => dispatch({ type: 'CONTRIBUTE_GOAL', id, amount }),
     []
@@ -523,9 +587,9 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
 
   const derived = useMemo(() => {
     const totalNetWorth = computeTotalNetWorth(state.accounts);
-    const currentMonthKey = getMonthKey(new Date());
-    const monthTransactions = state.transactions.filter((tx) => getMonthKey(tx.date) === currentMonthKey);
-    const monthMetrics = computePeriodMetrics(monthTransactions, state.categories);
+    const budgetCycle = getBudgetCycleBounds(new Date(), state.monthStartDay);
+    const cycleTransactions = filterTransactionsInCycle(state.transactions, budgetCycle);
+    const monthMetrics = computePeriodMetrics(cycleTransactions, state.categories);
 
     const catMap = new Map(state.categories.map((c) => [c.id, c]));
     const accMap = new Map(state.accounts.map((a) => [a.id, a]));
@@ -554,6 +618,7 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
 
     return {
       totalNetWorth,
+      budgetCycle,
       monthMetrics,
       monthIncome: monthMetrics.income,
       monthExpense: monthMetrics.netExpense,
@@ -566,7 +631,7 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
       getCategoryDisplayLabel,
       getAccount: (id?: string) => (id ? accMap.get(id) : undefined),
     };
-  }, [state.accounts, state.categories, state.transactions]);
+  }, [state.accounts, state.categories, state.transactions, state.monthStartDay]);
 
   const value = useMemo<MoneyContextValue>(
     () => ({
@@ -575,6 +640,9 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
       ...derived,
       toggleHideAmounts,
       setCurrency,
+      setMonthStartDay,
+      setOverallMonthlyBudget,
+      acknowledgeBudgetAlert,
       addTransaction,
       addTransactionsBatch,
       deleteTransaction,
@@ -589,6 +657,7 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
       upsertBudget,
       deleteBudget,
       addGoal,
+      updateGoal,
       contributeGoal,
       deleteGoal,
       addUdhaar,
@@ -606,6 +675,9 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
       derived,
       toggleHideAmounts,
       setCurrency,
+      setMonthStartDay,
+      setOverallMonthlyBudget,
+      acknowledgeBudgetAlert,
       addTransaction,
       addTransactionsBatch,
       deleteTransaction,
@@ -620,6 +692,7 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
       upsertBudget,
       deleteBudget,
       addGoal,
+      updateGoal,
       contributeGoal,
       deleteGoal,
       addUdhaar,
