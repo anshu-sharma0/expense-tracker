@@ -34,10 +34,12 @@ export function BalanceHeroCard({
 
   const comparisonText = (() => {
     if (comparison.trend === 'no_baseline') {
-      return `First tracked cycle (${comparison.rangeLabel})`;
+      return `First tracked month (${comparison.rangeLabel})`;
     }
     if (comparison.trend === 'same') {
-      return `Matching last month's spend (${comparison.rangeLabel})`;
+      return comparison.currentSpent === 0
+        ? 'No spending logged yet this month'
+        : `Matching last month's spend (${comparison.rangeLabel})`;
     }
     const amtStr = formatCurrency(absDelta, state.currency, {
       hide: state.hideAmounts,
@@ -48,6 +50,7 @@ export function BalanceHeroCard({
       ? `${amtStr} less spent than last month${pct}`
       : `${amtStr} more spent than last month${pct}`;
   })();
+  const showCompareSub = comparison.previousSpent > 0;
 
   return (
     <View style={styles.card}>
@@ -103,7 +106,9 @@ export function BalanceHeroCard({
               numberOfLines={1}>
               {comparisonText}
             </Text>
-            <Text style={styles.compareSub}>{comparison.rangeLabel} vs last month</Text>
+            {showCompareSub ? (
+              <Text style={styles.compareSub}>{comparison.rangeLabel} vs last month</Text>
+            ) : null}
           </View>
         </View>
 

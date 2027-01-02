@@ -92,7 +92,7 @@ export function CategoryDonutChart({ total, slices }: CategoryDonutChartProps) {
     <Card rounded="lg" style={styles.card}>
       <View style={styles.header}>
         <Text style={styles.title}>Spend by Category</Text>
-        <Text style={styles.subtitle}>Top 5 + Others · Share %</Text>
+        <Text style={styles.subtitle}>By category</Text>
       </View>
 
       {slices.length === 0 ? (

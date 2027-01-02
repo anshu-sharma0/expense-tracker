@@ -51,15 +51,11 @@ export type AppIconName =
   | 'savings'
   | 'receipt'
   | 'tune'
-  | 'backspace'
   | 'schedule'
   | 'warning'
   | 'shield'
   | 'info'
-  | 'camera'
-  | 'image'
   | 'split'
-  | 'calculator'
   | 'undo'
   | 'dateRange';
 
@@ -134,8 +130,6 @@ export interface Transaction {
   linkedTransactionId?: string;
   /** Shared group id when a single bill is split across 2+ categories. */
   splitGroupId?: string;
-  /** Optional local URI for an attached receipt image (via expo-image-picker). */
-  receiptUri?: string;
   title: string;
   note?: string;
   date: string;      // YYYY-MM-DD

@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import React, { useMemo } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { TransactionRow } from '@/components/activity/TransactionRow';
@@ -8,11 +8,13 @@ import { BalanceHeroCard } from '@/components/dashboard/BalanceHeroCard';
 import { BudgetSnapshotCard } from '@/components/dashboard/BudgetSnapshotCard';
 import { CategoryDonutChart } from '@/components/dashboard/CategoryDonutChart';
 import { GoalsPreviewRow } from '@/components/dashboard/GoalsPreviewRow';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { Card } from '@/components/ui/Card';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { useMoney } from '@/store/MoneyContext';
-import { Colors, Spacing } from '@/theme/tokens';
+import { Colors, Radius, Spacing, Typography } from '@/theme/tokens';
 import {
   computeCategoryDonutSlices,
   computeMonthToDateComparison,
@@ -31,6 +33,8 @@ export default function HomeScreen() {
 
   const now = useMemo(() => new Date(), []);
   const eyebrow = `${getGreeting()} · ${formatMonthLabel(now.getFullYear(), now.getMonth())}`;
+
+  const isFreshStart = state.accounts.length === 0 && state.transactions.length === 0;
 
   const comparison = useMemo(
     () => computeMonthToDateComparison(state.transactions, now),
@@ -57,9 +61,9 @@ export default function HomeScreen() {
     () => state.goals.find((g) => g.kind === 'monthly'),
     [state.goals]
   );
-  const monthlySavingTarget = monthlySavingGoal?.target ?? 10000;
+  const monthlySavingTarget = monthlySavingGoal?.target ?? 0;
 
-  const emergencyGoal = useMemo(
+  const secondaryGoal = useMemo(
     () =>
       state.goals.find((g) => g.name.toLowerCase().includes('emergency')) ??
       state.goals.find((g) => g.kind === 'cumulative'),
@@ -75,7 +79,7 @@ export default function HomeScreen() {
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}>
-        {/* 1. Hero Card (Soft Ivory / Emerald gradient accent + MTD Comparison + 2x2 Grid) */}
+        {/* 1. Hero Card */}
         <BalanceHeroCard
           netWorth={totalNetWorth}
           monthIncome={monthIncome}
@@ -84,52 +88,123 @@ export default function HomeScreen() {
           onPressAccounts={() => router.push('/accounts')}
         />
 
-        {/* 2. Quick Budget Snapshot + Safe Daily Spend */}
-        <BudgetSnapshotCard
-          snapshot={budgetSnapshot}
-          onPress={() => router.push('/(tabs)/budgets')}
-        />
-
-        {/* 3. Category Spend Donut Chart (Top 5 + Others, Share %) */}
-        <CategoryDonutChart total={donutData.total} slices={donutData.slices} />
-
-        {/* 4. Active Savings Goals Preview (Monthly Saving & Emergency Fund) */}
-        <View>
-          <SectionHeader
-            title="Savings Goals"
-            actionLabel="View goals"
-            onAction={() => router.push({ pathname: '/(tabs)/budgets', params: { tab: 'goals' } })}
-          />
-          <GoalsPreviewRow
-            monthlySavings={monthlySavings}
-            monthlyTarget={monthlySavingTarget}
-            emergencyGoal={emergencyGoal}
-            onPressGoals={() =>
-              router.push({ pathname: '/(tabs)/budgets', params: { tab: 'goals' } })
-            }
-          />
-        </View>
-
-        {/* 5. Recent Transactions (Last 5 entries + See all) */}
-        <View>
-          <SectionHeader
-            title="Recent Transactions"
-            actionLabel="See all"
-            onAction={() => router.push('/(tabs)/activity')}
-          />
-          <Card rounded="lg" padded={false} style={styles.listCard}>
-            {recentTransactions.map((tx, idx) => (
-              <View key={tx.id}>
-                <TransactionRow
-                  transaction={tx}
-                  showDate
-                  onPress={() => router.push('/(tabs)/activity')}
-                />
-                {idx < recentTransactions.length - 1 ? <View style={styles.rowDivider} /> : null}
+        {isFreshStart ? (
+          <Card rounded="xl" style={styles.startCard}>
+            <View style={styles.startHeader}>
+              <View style={styles.startSparkle}>
+                <AppIcon name="sparkle" size={18} color={Colors.goldDark} />
               </View>
-            ))}
+              <View style={styles.flexOne}>
+                <Text style={styles.startTitle}>Start with a clean slate</Text>
+                <Text style={styles.startSub}>Set up your money tracker in three quick steps</Text>
+              </View>
+            </View>
+
+            <View style={styles.stepsList}>
+              <Pressable
+                onPress={() => router.push('/accounts')}
+                style={({ pressed }) => [styles.stepRow, pressed && styles.stepRowPressed]}>
+                <View style={styles.stepNum}>
+                  <Text style={styles.stepNumText}>1</Text>
+                </View>
+                <View style={styles.flexOne}>
+                  <Text style={styles.stepTitle}>Add an account</Text>
+                  <Text style={styles.stepSub}>Bank, cash, wallet, or card</Text>
+                </View>
+                <AppIcon name="chevronRight" size={16} color={Colors.slateLight} />
+              </Pressable>
+
+              <View style={styles.stepDivider} />
+
+              <Pressable
+                onPress={() => router.push('/categories')}
+                style={({ pressed }) => [styles.stepRow, pressed && styles.stepRowPressed]}>
+                <View style={styles.stepNum}>
+                  <Text style={styles.stepNumText}>2</Text>
+                </View>
+                <View style={styles.flexOne}>
+                  <Text style={styles.stepTitle}>Create categories</Text>
+                  <Text style={styles.stepSub}>Food, bills, salary, and more</Text>
+                </View>
+                <AppIcon name="chevronRight" size={16} color={Colors.slateLight} />
+              </Pressable>
+
+              <View style={styles.stepDivider} />
+
+              <Pressable
+                onPress={() => router.push('/quick-add')}
+                style={({ pressed }) => [styles.stepRow, pressed && styles.stepRowPressed]}>
+                <View style={[styles.stepNum, styles.stepNumAccent]}>
+                  <Text style={[styles.stepNumText, { color: Colors.white }]}>3</Text>
+                </View>
+                <View style={styles.flexOne}>
+                  <Text style={styles.stepTitle}>Log your first entry</Text>
+                  <Text style={styles.stepSub}>Tap + anytime for quick tracking</Text>
+                </View>
+                <AppIcon name="chevronRight" size={16} color={Colors.slateLight} />
+              </Pressable>
+            </View>
           </Card>
-        </View>
+        ) : (
+          <>
+            {/* 2. Quick Budget Snapshot */}
+            <BudgetSnapshotCard
+              snapshot={budgetSnapshot}
+              onPress={() => router.push('/(tabs)/budgets')}
+            />
+
+            {/* 3. Category Spend Donut Chart */}
+            <CategoryDonutChart total={donutData.total} slices={donutData.slices} />
+
+            {/* 4. Savings Goals Preview */}
+            <View>
+              <SectionHeader
+                title="Savings Goals"
+                actionLabel={state.goals.length > 0 ? 'View goals' : 'Create'}
+                onAction={() => router.push({ pathname: '/(tabs)/budgets', params: { tab: 'goals' } })}
+              />
+              <GoalsPreviewRow
+                monthlySavings={monthlySavings}
+                monthlyTarget={monthlySavingTarget}
+                emergencyGoal={secondaryGoal}
+                onPressGoals={() =>
+                  router.push({ pathname: '/(tabs)/budgets', params: { tab: 'goals' } })
+                }
+              />
+            </View>
+
+            {/* 5. Recent Transactions */}
+            <View>
+              <SectionHeader
+                title="Recent Transactions"
+                actionLabel={recentTransactions.length > 0 ? 'See all' : undefined}
+                onAction={() => router.push('/(tabs)/activity')}
+              />
+              <Card rounded="lg" padded={false} style={styles.listCard}>
+                {recentTransactions.length === 0 ? (
+                  <EmptyState
+                    icon="receipt"
+                    title="No entries yet"
+                    description="Your latest expenses, income, and transfers will show up here."
+                    actionLabel="Add Entry"
+                    onAction={() => router.push('/quick-add')}
+                  />
+                ) : (
+                  recentTransactions.map((tx, idx) => (
+                    <View key={tx.id}>
+                      <TransactionRow
+                        transaction={tx}
+                        showDate
+                        onPress={() => router.push('/(tabs)/activity')}
+                      />
+                      {idx < recentTransactions.length - 1 ? <View style={styles.rowDivider} /> : null}
+                    </View>
+                  ))
+                )}
+              </Card>
+            </View>
+          </>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -140,11 +215,86 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Colors.background,
   },
+  flexOne: {
+    flex: 1,
+  },
   scrollContent: {
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.xs,
     paddingBottom: Spacing.xxxl + Spacing.xl,
     gap: Spacing.md,
+  },
+  startCard: {
+    padding: Spacing.lg,
+    gap: Spacing.md,
+  },
+  startHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  startSparkle: {
+    width: 42,
+    height: 42,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.goldLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  startTitle: {
+    ...Typography.heading,
+    fontSize: 18,
+    color: Colors.charcoal,
+  },
+  startSub: {
+    ...Typography.caption,
+    color: Colors.slate,
+  },
+  stepsList: {
+    borderRadius: Radius.lg,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    overflow: 'hidden',
+  },
+  stepRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 14,
+  },
+  stepRowPressed: {
+    backgroundColor: Colors.surfaceMuted,
+  },
+  stepNum: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: Colors.emeraldLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepNumAccent: {
+    backgroundColor: Colors.emerald,
+  },
+  stepNumText: {
+    ...Typography.caption,
+    fontWeight: '700',
+    color: Colors.emerald,
+  },
+  stepTitle: {
+    ...Typography.bodyMedium,
+    color: Colors.charcoal,
+  },
+  stepSub: {
+    ...Typography.micro,
+    color: Colors.slate,
+  },
+  stepDivider: {
+    height: 1,
+    backgroundColor: Colors.border,
+    marginLeft: 56,
   },
   listCard: {
     overflow: 'hidden',

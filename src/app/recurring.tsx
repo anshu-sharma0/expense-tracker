@@ -1,11 +1,10 @@
+import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -14,6 +13,8 @@ import { AmountText } from '@/components/ui/AmountText';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { FormInput } from '@/components/ui/FormInput';
+import { ModalSheet } from '@/components/ui/ModalSheet';
 import { PillButton } from '@/components/ui/PillButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { useMoney } from '@/store/MoneyContext';
@@ -54,6 +55,22 @@ export default function RecurringScreen() {
   const [amount, setAmount] = useState('');
   const [kind, setKind] = useState<RecurringCategoryTag>('subscription');
   const [frequency, setFrequency] = useState<RecurringFrequency>('monthly');
+  const [selectedAccountId, setSelectedAccountId] = useState<string>('');
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
+
+  const activeKindMeta = KIND_OPTIONS.find((k) => k.kind === kind) ?? KIND_OPTIONS[0];
+  const matchingCategories = useMemo(
+    () => state.categories.filter((c) => c.type === activeKindMeta.txType),
+    [state.categories, activeKindMeta.txType]
+  );
+
+  const effectiveAccountId = state.accounts.some((a) => a.id === selectedAccountId)
+    ? selectedAccountId
+    : (state.accounts[0]?.id ?? '');
+
+  const effectiveCategoryId = matchingCategories.some((c) => c.id === selectedCategoryId)
+    ? selectedCategoryId
+    : (matchingCategories[0]?.id ?? '');
 
   const summary = useMemo(() => computeRecurringSummary(state.recurring), [state.recurring]);
 
@@ -75,24 +92,19 @@ export default function RecurringScreen() {
   const handleAdd = () => {
     const val = Number(amount.replace(/[^0-9.]/g, ''));
     if (!title.trim() || !Number.isFinite(val) || val <= 0) return;
-    const meta = KIND_OPTIONS.find((k) => k.kind === kind) ?? KIND_OPTIONS[0];
-    const cat =
-      kind === 'subscription'
-        ? state.categories.find((c) => c.id === 'cat_ent_subs')
-        : kind === 'emi'
-          ? state.categories.find((c) => c.id === 'cat_finance_parent')
-          : state.categories.find((c) => c.type === meta.txType);
-    const bankAcc = state.accounts.find((a) => a.type === 'bank') ?? state.accounts[0];
-    const creditAcc = state.accounts.find((a) => a.type === 'credit') ?? bankAcc;
-    const investAcc = state.accounts.find((a) => a.type === 'investment');
+    if (!effectiveAccountId || !effectiveCategoryId) return;
+    const meta = activeKindMeta;
+    const investAcc = state.accounts.find(
+      (a) => a.type === 'investment' && a.id !== effectiveAccountId
+    );
 
     addRecurring({
       title: title.trim(),
       amount: Math.round(val),
       type: meta.txType,
       kind,
-      categoryId: cat?.id ?? state.categories[0].id,
-      accountId: kind === 'subscription' || kind === 'emi' ? creditAcc.id : bankAcc.id,
+      categoryId: effectiveCategoryId,
+      accountId: effectiveAccountId,
       toAccountId: meta.txType === 'investment' ? investAcc?.id : undefined,
       spendIntent: meta.txType === 'expense' ? (kind === 'subscription' ? 'want' : 'need') : undefined,
       frequency,
@@ -280,22 +292,11 @@ export default function RecurringScreen() {
         )}
       </ScrollView>
 
-      {/* 1-tap Mark as Paid Confirmation Modal */}
-      <Modal
+      {/* 1-tap Mark as Paid Confirmation Sheet */}
+      <ModalSheet
         visible={Boolean(confirmItem)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setConfirmItem(null)}>
-        <Pressable style={styles.overlay} onPress={() => setConfirmItem(null)}>
-          <Pressable style={styles.sheet} onPress={() => {}}>
-            <View style={styles.sheetHeader}>
-              <Text style={styles.sheetTitle}>
-                {confirmItem?.type === 'income' ? 'Confirm Receipt' : 'Confirm Payment'}
-              </Text>
-              <Pressable onPress={() => setConfirmItem(null)} hitSlop={8}>
-                <AppIcon name="close" size={20} color={Colors.slate} />
-              </Pressable>
-            </View>
+        onClose={() => setConfirmItem(null)}
+        title={confirmItem?.type === 'income' ? 'Confirm Receipt' : 'Confirm Payment'}>
             {confirmItem ? (
               <>
                 <Text style={styles.confirmBody}>
@@ -321,28 +322,27 @@ export default function RecurringScreen() {
                 />
               </>
             ) : null}
-          </Pressable>
-        </Pressable>
-      </Modal>
+      </ModalSheet>
 
-      {/* Add Recurring Schedule Modal */}
-      <Modal visible={modalOpen} transparent animationType="fade" onRequestClose={() => setModalOpen(false)}>
-        <Pressable style={styles.overlay} onPress={() => setModalOpen(false)}>
-          <Pressable style={styles.sheet} onPress={() => {}}>
-            <View style={styles.sheetHeader}>
-              <Text style={styles.sheetTitle}>New Schedule</Text>
-              <Pressable onPress={() => setModalOpen(false)} hitSlop={8}>
-                <AppIcon name="close" size={20} color={Colors.slate} />
-              </Pressable>
-            </View>
-
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pillScroll}>
+      {/* Add Recurring Schedule Sheet */}
+      <ModalSheet
+        visible={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title="New Schedule">
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.pillScroll}>
               {KIND_OPTIONS.map((opt) => {
                 const active = kind === opt.kind;
                 return (
                   <Pressable
                     key={opt.kind}
-                    onPress={() => setKind(opt.kind)}
+                    onPress={() => {
+                      setKind(opt.kind);
+                      setSelectedCategoryId('');
+                    }}
                     style={[styles.choiceChip, active && { backgroundColor: opt.color }]}>
                     <Text style={[styles.choiceText, active && { color: Colors.white }]}>
                       {opt.label}
@@ -352,44 +352,110 @@ export default function RecurringScreen() {
               })}
             </ScrollView>
 
-            <TextInput
-              value={title}
-              onChangeText={setTitle}
-              placeholder="Title (e.g. Netflix, Home EMI, Rent)"
-              placeholderTextColor={Colors.slateLight}
-              style={styles.input}
-            />
-            <TextInput
-              value={amount}
-              onChangeText={setAmount}
-              keyboardType="numeric"
-              placeholder={`Amount (${state.currency.symbol})`}
-              placeholderTextColor={Colors.slateLight}
-              style={styles.input}
-            />
+            {state.accounts.length === 0 ? (
+              <PillButton
+                label="Add an Account First"
+                variant="ghost"
+                icon="plus"
+                fullWidth
+                onPress={() => {
+                  setModalOpen(false);
+                  router.push('/accounts');
+                }}
+              />
+            ) : matchingCategories.length === 0 ? (
+              <PillButton
+                label={`Add an ${activeKindMeta.txType} Category First`}
+                variant="ghost"
+                icon="plus"
+                fullWidth
+                onPress={() => {
+                  setModalOpen(false);
+                  router.push('/categories');
+                }}
+              />
+            ) : (
+              <>
+                <FormInput
+                  label="Title"
+                  value={title}
+                  onChangeText={setTitle}
+                  placeholder="e.g. Rent, Subscription, SIP"
+                  returnKeyType="next"
+                />
+                <FormInput
+                  label="Amount"
+                  prefix={state.currency.symbol}
+                  value={amount}
+                  onChangeText={setAmount}
+                  keyboardType="decimal-pad"
+                  placeholder="0"
+                />
 
-            <View style={styles.pillRow}>
-              {(['weekly', 'monthly', 'yearly'] as RecurringFrequency[]).map((f) => (
-                <Pressable
-                  key={f}
-                  onPress={() => setFrequency(f)}
-                  style={[styles.choicePill, frequency === f && { backgroundColor: Colors.emerald }]}>
-                  <Text
-                    style={[
-                      styles.choiceText,
-                      { textTransform: 'capitalize' },
-                      frequency === f && { color: Colors.white },
-                    ]}>
-                    {f}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
+                <Text style={styles.fieldLabel}>Account</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={styles.pillScroll}>
+                  {state.accounts.map((acc) => {
+                    const active = effectiveAccountId === acc.id;
+                    return (
+                      <Pressable
+                        key={acc.id}
+                        onPress={() => setSelectedAccountId(acc.id)}
+                        style={[styles.choiceChip, active && { backgroundColor: Colors.emerald }]}>
+                        <Text style={[styles.choiceText, active && { color: Colors.white }]}>
+                          {acc.name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
 
-            <PillButton label="Add Schedule" onPress={handleAdd} fullWidth />
-          </Pressable>
-        </Pressable>
-      </Modal>
+                <Text style={styles.fieldLabel}>Category</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={styles.pillScroll}>
+                  {matchingCategories.map((cat) => {
+                    const active = effectiveCategoryId === cat.id;
+                    return (
+                      <Pressable
+                        key={cat.id}
+                        onPress={() => setSelectedCategoryId(cat.id)}
+                        style={[styles.choiceChip, active && { backgroundColor: cat.color }]}>
+                        <Text style={[styles.choiceText, active && { color: Colors.white }]}>
+                          {cat.name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+
+                <View style={styles.pillRow}>
+                  {(['weekly', 'monthly', 'yearly'] as RecurringFrequency[]).map((f) => (
+                    <Pressable
+                      key={f}
+                      onPress={() => setFrequency(f)}
+                      style={[styles.choicePill, frequency === f && { backgroundColor: Colors.emerald }]}>
+                      <Text
+                        style={[
+                          styles.choiceText,
+                          { textTransform: 'capitalize' },
+                          frequency === f && { color: Colors.white },
+                        ]}>
+                        {f}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                <PillButton label="Add Schedule" onPress={handleAdd} fullWidth />
+              </>
+            )}
+      </ModalSheet>
     </SafeAreaView>
   );
 }
@@ -626,6 +692,12 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     fontWeight: '700',
     color: Colors.charcoal,
+  },
+  fieldLabel: {
+    ...Typography.micro,
+    color: Colors.slate,
+    textTransform: 'uppercase',
+    marginTop: 2,
   },
   input: {
     minHeight: TouchTarget.min,

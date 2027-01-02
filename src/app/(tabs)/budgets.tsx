@@ -1,12 +1,10 @@
-import { useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useMemo, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import React, { useMemo, useState } from 'react';
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -17,6 +15,8 @@ import { AmountText } from '@/components/ui/AmountText';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { FormInput } from '@/components/ui/FormInput';
+import { ModalSheet } from '@/components/ui/ModalSheet';
 import { PillButton } from '@/components/ui/PillButton';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
@@ -56,16 +56,18 @@ export default function BudgetsScreen() {
   } = useMoney();
 
   const [segment, setSegment] = useState<Segment>(params.tab === 'goals' ? 'goals' : 'budgets');
+  const [prevTabParam, setPrevTabParam] = useState<string | undefined>(params.tab);
 
-  useEffect(() => {
+  if (params.tab !== prevTabParam) {
+    setPrevTabParam(params.tab);
     if (params.tab === 'goals') setSegment('goals');
-  }, [params.tab]);
+  }
 
   // Month Start Date & Overall Budget Modals
   const [cycleModalOpen, setCycleModalOpen] = useState(false);
   const [startDayInput, setStartDayInput] = useState(String(state.monthStartDay));
   const [overallModalOpen, setOverallModalOpen] = useState(false);
-  const [overallInput, setOverallInput] = useState(String(state.overallMonthlyBudget));
+  const [overallInput, setOverallInput] = useState('');
 
   // Category Budget Modal
   const [budgetModalOpen, setBudgetModalOpen] = useState(false);
@@ -79,12 +81,12 @@ export default function BudgetsScreen() {
   const [goalName, setGoalName] = useState('');
   const [goalTarget, setGoalTarget] = useState('');
   const [goalSaved, setGoalSaved] = useState('');
-  const [goalMonthlyContrib, setGoalMonthlyContrib] = useState('10000');
+  const [goalMonthlyContrib, setGoalMonthlyContrib] = useState('');
   const [goalIcon, setGoalIcon] = useState<AppIconName>('star');
 
   // Contribute Modal
   const [contributeTarget, setContributeTarget] = useState<SavingsGoal | null>(null);
-  const [contribAmount, setContribAmount] = useState('5000');
+  const [contribAmount, setContribAmount] = useState('');
 
   const expenseParents = useMemo(
     () => state.categories.filter((c) => c.type === 'expense' && !c.parentId),
@@ -155,7 +157,7 @@ export default function BudgetsScreen() {
     const usedIds = new Set(state.budgets.map((b) => b.categoryId));
     const available = expenseParents.find((c) => !usedIds.has(c.id)) ?? expenseParents[0];
     setSelectedCatId(available?.id ?? '');
-    setBudgetLimitInput('10000');
+    setBudgetLimitInput('');
     setBudgetModalOpen(true);
   };
 
@@ -177,8 +179,8 @@ export default function BudgetsScreen() {
     setEditingGoal(null);
     setGoalName('');
     setGoalTarget('');
-    setGoalSaved('0');
-    setGoalMonthlyContrib('10000');
+    setGoalSaved('');
+    setGoalMonthlyContrib('');
     setGoalIcon('star');
     setGoalModalOpen(true);
   };
@@ -287,76 +289,96 @@ export default function BudgetsScreen() {
               <Text style={styles.cycleChange}>Change</Text>
             </Pressable>
 
-            {/* Overall Monthly Budget Card (Remaining + Safe Daily Spend) */}
+            {/* Overall Monthly Budget Card */}
             <Pressable
               onPress={() => {
-                setOverallInput(String(state.overallMonthlyBudget));
+                setOverallInput(
+                  state.overallMonthlyBudget > 0 ? String(state.overallMonthlyBudget) : ''
+                );
                 setOverallModalOpen(true);
               }}
               accessibilityRole="button"
               accessibilityLabel="Edit overall monthly budget">
-              <Card rounded="xl" style={styles.overallCard}>
-                <View style={styles.overallTop}>
-                  <View style={styles.flexOne}>
-                    <Text style={styles.overallEyebrow}>Overall Monthly Budget</Text>
-                    <View style={styles.overallAmounts}>
-                      <AmountText value={monthExpense} style={styles.overallSpent} />
-                      <Text style={styles.overallOf}>
-                        / <AmountText value={state.overallMonthlyBudget} compact style={styles.overallLimit} />
+              {state.overallMonthlyBudget <= 0 ? (
+                <Card rounded="xl" style={styles.overallCard}>
+                  <View style={styles.overallTop}>
+                    <View style={styles.flexOne}>
+                      <Text style={styles.overallEyebrow}>Overall Monthly Budget</Text>
+                      <Text style={styles.overallEmptyTitle}>Set your monthly cap</Text>
+                      <Text style={styles.overallFootText}>
+                        Track spending pace and daily safe allowance.
                       </Text>
+                    </View>
+                    <View style={styles.safeBox}>
+                      <Text style={styles.safeLabel}>Set</Text>
+                      <AppIcon name="plus" size={16} color={Colors.emerald} />
+                    </View>
+                  </View>
+                </Card>
+              ) : (
+                <Card rounded="xl" style={styles.overallCard}>
+                  <View style={styles.overallTop}>
+                    <View style={styles.flexOne}>
+                      <Text style={styles.overallEyebrow}>Overall Monthly Budget</Text>
+                      <View style={styles.overallAmounts}>
+                        <AmountText value={monthExpense} style={styles.overallSpent} />
+                        <Text style={styles.overallOf}>
+                          / <AmountText value={state.overallMonthlyBudget} compact style={styles.overallLimit} />
+                        </Text>
+                      </View>
+                    </View>
+
+                    <View
+                      style={[
+                        styles.safeBox,
+                        overallRemaining < 0 && styles.safeBoxOver,
+                      ]}>
+                      <Text
+                        style={[
+                          styles.safeLabel,
+                          overallRemaining < 0 && { color: Colors.terracotta },
+                        ]}>
+                        Safe / day
+                      </Text>
+                      <AmountText
+                        value={safeDailySpend}
+                        compact
+                        style={[
+                          styles.safeVal,
+                          overallRemaining < 0 && { color: Colors.terracotta },
+                        ]}
+                      />
                     </View>
                   </View>
 
-                  <View
-                    style={[
-                      styles.safeBox,
-                      overallRemaining < 0 && styles.safeBoxOver,
-                    ]}>
-                    <Text
-                      style={[
-                        styles.safeLabel,
-                        overallRemaining < 0 && { color: Colors.terracotta },
-                      ]}>
-                      Safe / day
+                  <ProgressBar
+                    progress={Math.min(1, overallExactPct / 100)}
+                    color={overallMeta.barColor}
+                    height={10}
+                  />
+
+                  <View style={styles.overallFooter}>
+                    <Text style={styles.overallFootText}>
+                      {overallRemaining >= 0
+                        ? `${Math.round(overallExactPct)}% used · Remaining `
+                        : `${Math.round(overallExactPct)}% used · Over by `}
+                      <AmountText
+                        value={Math.abs(overallRemaining)}
+                        compact
+                        style={[
+                          styles.overallFootVal,
+                          { color: overallRemaining >= 0 ? Colors.emerald : Colors.terracotta },
+                        ]}
+                      />
                     </Text>
-                    <AmountText
-                      value={safeDailySpend}
-                      compact
-                      style={[
-                        styles.safeVal,
-                        overallRemaining < 0 && { color: Colors.terracotta },
-                      ]}
-                    />
+                    <Text style={styles.daysLeft}>{budgetCycle.daysLeft}d left</Text>
                   </View>
-                </View>
-
-                <ProgressBar
-                  progress={Math.min(1, overallExactPct / 100)}
-                  color={overallMeta.barColor}
-                  height={10}
-                />
-
-                <View style={styles.overallFooter}>
-                  <Text style={styles.overallFootText}>
-                    {overallRemaining >= 0
-                      ? `${Math.round(overallExactPct)}% used · Remaining `
-                      : `${Math.round(overallExactPct)}% used · Over by `}
-                    <AmountText
-                      value={Math.abs(overallRemaining)}
-                      compact
-                      style={[
-                        styles.overallFootVal,
-                        { color: overallRemaining >= 0 ? Colors.emerald : Colors.terracotta },
-                      ]}
-                    />
-                  </Text>
-                  <Text style={styles.daysLeft}>{budgetCycle.daysLeft}d left</Text>
-                </View>
-              </Card>
+                </Card>
+              )}
             </Pressable>
 
             {/* Subtle warning if sum of category budgets exceeds overall budget */}
-            {overAllocatedBy > 0 ? (
+            {state.overallMonthlyBudget > 0 && overAllocatedBy > 0 ? (
               <View style={styles.allocationWarning}>
                 <AppIcon name="warning" size={16} color="#9E6408" />
                 <Text style={styles.allocationWarningText}>
@@ -404,7 +426,7 @@ export default function BudgetsScreen() {
             {/* Category-wise Budgets */}
             <View style={styles.listHeader}>
               <Text style={styles.listTitle}>Category Budgets</Text>
-              <Text style={styles.listSub}>Budget Used % · Spend Share %</Text>
+              <Text style={styles.listSub}>Monthly limits</Text>
             </View>
 
             {budgetRows.length === 0 ? (
@@ -479,7 +501,7 @@ export default function BudgetsScreen() {
                   onAddFunds={
                     goal.kind === 'cumulative'
                       ? () => {
-                          setContribAmount('5000');
+                          setContribAmount('');
                           setContributeTarget(goal);
                         }
                       : undefined
@@ -492,20 +514,11 @@ export default function BudgetsScreen() {
         )}
       </ScrollView>
 
-      {/* Month Start Date Picker Modal */}
-      <Modal
+      {/* Month Start Date Picker Sheet */}
+      <ModalSheet
         visible={cycleModalOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setCycleModalOpen(false)}>
-        <Pressable style={styles.modalOverlay} onPress={() => setCycleModalOpen(false)}>
-          <Pressable style={styles.modalSheet} onPress={() => {}}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Month Start Date</Text>
-              <Pressable onPress={() => setCycleModalOpen(false)} hitSlop={10}>
-                <AppIcon name="close" size={20} color={Colors.slate} />
-              </Pressable>
-            </View>
+        onClose={() => setCycleModalOpen(false)}
+        title="Month Start Date">
             <Text style={styles.modalSub}>
               Align your budget cycle & monthly savings reset to your salary day (1–28).
             </Text>
@@ -526,14 +539,12 @@ export default function BudgetsScreen() {
               })}
             </View>
 
-            <Text style={styles.inputLabel}>Or enter custom day (1–28)</Text>
-            <TextInput
+            <FormInput
+              label="Or enter custom day (1–28)"
               value={startDayInput}
               onChangeText={setStartDayInput}
               keyboardType="number-pad"
-              placeholder="5"
-              placeholderTextColor={Colors.slateLight}
-              style={styles.textInput}
+              placeholder="1–28"
             />
             <PillButton
               label="Save Start Date"
@@ -543,123 +554,102 @@ export default function BudgetsScreen() {
               }}
               fullWidth
             />
-          </Pressable>
-        </Pressable>
-      </Modal>
+      </ModalSheet>
 
-      {/* Overall Monthly Budget Modal */}
-      <Modal
+      {/* Overall Monthly Budget Sheet */}
+      <ModalSheet
         visible={overallModalOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setOverallModalOpen(false)}>
-        <Pressable style={styles.modalOverlay} onPress={() => setOverallModalOpen(false)}>
-          <Pressable style={styles.modalSheet} onPress={() => {}}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Overall Monthly Budget</Text>
-              <Pressable onPress={() => setOverallModalOpen(false)} hitSlop={10}>
-                <AppIcon name="close" size={20} color={Colors.slate} />
-              </Pressable>
-            </View>
-            <Text style={styles.inputLabel}>Total monthly spending cap ({state.currency.symbol})</Text>
-            <TextInput
+        onClose={() => setOverallModalOpen(false)}
+        title="Overall Monthly Budget">
+            <FormInput
+              label="Total monthly spending cap"
+              prefix={state.currency.symbol}
               value={overallInput}
               onChangeText={setOverallInput}
-              keyboardType="numeric"
-              placeholder="50000"
-              placeholderTextColor={Colors.slateLight}
-              style={styles.textInput}
+              keyboardType="decimal-pad"
+              placeholder="Enter limit"
             />
-            <PillButton label="Update Overall Budget" onPress={saveOverallBudget} fullWidth />
-          </Pressable>
-        </Pressable>
-      </Modal>
+            <PillButton label="Save Overall Budget" onPress={saveOverallBudget} fullWidth />
+      </ModalSheet>
 
-      {/* Add / Edit Category Budget Modal */}
-      <Modal
+      {/* Add / Edit Category Budget Sheet */}
+      <ModalSheet
         visible={budgetModalOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setBudgetModalOpen(false)}>
-        <Pressable style={styles.modalOverlay} onPress={() => setBudgetModalOpen(false)}>
-          <Pressable style={styles.modalSheet} onPress={() => {}}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                {editingBudget ? 'Update Category Limit' : 'New Category Budget'}
-              </Text>
-              <Pressable onPress={() => setBudgetModalOpen(false)} hitSlop={10}>
-                <AppIcon name="close" size={20} color={Colors.slate} />
-              </Pressable>
-            </View>
-
-            {!editingBudget ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.chipRow}>
-                {expenseParents.map((cat) => {
-                  const active = selectedCatId === cat.id;
-                  return (
-                    <Pressable
-                      key={cat.id}
-                      onPress={() => setSelectedCatId(cat.id)}
-                      style={[styles.catChip, active && styles.catChipActive]}>
-                      <AppIcon name={cat.icon} size={15} color={active ? Colors.white : cat.color} />
-                      <Text style={[styles.catChipText, active && styles.catChipTextActive]}>
-                        {cat.name}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            ) : null}
-
-            <Text style={styles.inputLabel}>Monthly limit ({state.currency.symbol})</Text>
-            <TextInput
-              value={budgetLimitInput}
-              onChangeText={setBudgetLimitInput}
-              keyboardType="numeric"
-              placeholder="10000"
-              placeholderTextColor={Colors.slateLight}
-              style={styles.textInput}
-            />
-
-            <View style={styles.modalBtnStack}>
-              <PillButton label="Save Limit" onPress={saveBudget} fullWidth />
-              {editingBudget ? (
+        onClose={() => setBudgetModalOpen(false)}
+        title={editingBudget ? 'Update Category Limit' : 'New Category Budget'}>
+            {!editingBudget && expenseParents.length === 0 ? (
+              <>
+                <Text style={styles.modalSub}>
+                  Create an expense category first before assigning a category budget.
+                </Text>
                 <PillButton
-                  label="Remove Budget"
-                  variant="secondary"
-                  icon="trash"
+                  label="Go to Categories"
+                  icon="plus"
                   fullWidth
                   onPress={() => {
-                    deleteBudget(editingBudget.id);
                     setBudgetModalOpen(false);
+                    router.push('/categories');
                   }}
                 />
-              ) : null}
-            </View>
-          </Pressable>
-        </Pressable>
-      </Modal>
+              </>
+            ) : (
+              <>
+                {!editingBudget ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    keyboardShouldPersistTaps="handled"
+                    contentContainerStyle={styles.chipRow}>
+                    {expenseParents.map((cat) => {
+                      const active = selectedCatId === cat.id;
+                      return (
+                        <Pressable
+                          key={cat.id}
+                          onPress={() => setSelectedCatId(cat.id)}
+                          style={[styles.catChip, active && styles.catChipActive]}>
+                          <AppIcon name={cat.icon} size={15} color={active ? Colors.white : cat.color} />
+                          <Text style={[styles.catChipText, active && styles.catChipTextActive]}>
+                            {cat.name}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                ) : null}
 
-      {/* Add / Edit Goal Modal */}
-      <Modal
+                <FormInput
+                  label="Monthly limit"
+                  prefix={state.currency.symbol}
+                  value={budgetLimitInput}
+                  onChangeText={setBudgetLimitInput}
+                  keyboardType="decimal-pad"
+                  placeholder="Enter limit"
+                />
+
+                <View style={styles.modalBtnStack}>
+                  <PillButton label="Save Limit" onPress={saveBudget} fullWidth />
+                  {editingBudget ? (
+                    <PillButton
+                      label="Remove Budget"
+                      variant="secondary"
+                      icon="trash"
+                      fullWidth
+                      onPress={() => {
+                        deleteBudget(editingBudget.id);
+                        setBudgetModalOpen(false);
+                      }}
+                    />
+                  ) : null}
+                </View>
+              </>
+            )}
+      </ModalSheet>
+
+      {/* Add / Edit Goal Sheet */}
+      <ModalSheet
         visible={goalModalOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setGoalModalOpen(false)}>
-        <Pressable style={styles.modalOverlay} onPress={() => setGoalModalOpen(false)}>
-          <Pressable style={styles.modalSheet} onPress={() => {}}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                {editingGoal ? 'Edit Goal' : 'New Savings Goal'}
-              </Text>
-              <Pressable onPress={() => setGoalModalOpen(false)} hitSlop={10}>
-                <AppIcon name="close" size={20} color={Colors.slate} />
-              </Pressable>
-            </View>
-
+        onClose={() => setGoalModalOpen(false)}
+        title={editingGoal ? 'Edit Goal' : 'New Savings Goal'}>
             <View style={styles.iconPickerRow}>
               {GOAL_ICONS.map((ic) => (
                 <Pressable
@@ -671,44 +661,40 @@ export default function BudgetsScreen() {
               ))}
             </View>
 
-            <Text style={styles.inputLabel}>Goal name</Text>
-            <TextInput
+            <FormInput
+              label="Goal name"
               value={goalName}
               onChangeText={setGoalName}
               placeholder="e.g. Emergency Fund"
-              placeholderTextColor={Colors.slateLight}
-              style={styles.textInput}
+              returnKeyType="next"
             />
 
-            <Text style={styles.inputLabel}>Target amount ({state.currency.symbol})</Text>
-            <TextInput
+            <FormInput
+              label="Target amount"
+              prefix={state.currency.symbol}
               value={goalTarget}
               onChangeText={setGoalTarget}
-              keyboardType="numeric"
-              placeholder="100000"
-              placeholderTextColor={Colors.slateLight}
-              style={styles.textInput}
+              keyboardType="decimal-pad"
+              placeholder="Enter target"
             />
 
             {!editingGoal || editingGoal.kind === 'cumulative' ? (
               <>
-                <Text style={styles.inputLabel}>Currently saved ({state.currency.symbol})</Text>
-                <TextInput
+                <FormInput
+                  label="Currently saved"
+                  prefix={state.currency.symbol}
                   value={goalSaved}
                   onChangeText={setGoalSaved}
-                  keyboardType="numeric"
+                  keyboardType="decimal-pad"
                   placeholder="0"
-                  placeholderTextColor={Colors.slateLight}
-                  style={styles.textInput}
                 />
-                <Text style={styles.inputLabel}>Monthly contribution (for ETA date)</Text>
-                <TextInput
+                <FormInput
+                  label="Monthly contribution (optional)"
+                  prefix={state.currency.symbol}
                   value={goalMonthlyContrib}
                   onChangeText={setGoalMonthlyContrib}
-                  keyboardType="numeric"
-                  placeholder="10000"
-                  placeholderTextColor={Colors.slateLight}
-                  style={styles.textInput}
+                  keyboardType="decimal-pad"
+                  placeholder="Optional"
                 />
               </>
             ) : null}
@@ -733,57 +719,25 @@ export default function BudgetsScreen() {
                 />
               ) : null}
             </View>
-          </Pressable>
-        </Pressable>
-      </Modal>
+      </ModalSheet>
 
-      {/* Add Funds Modal */}
-      <Modal
+      {/* Add Funds Sheet */}
+      <ModalSheet
         visible={Boolean(contributeTarget)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setContributeTarget(null)}>
-        <Pressable style={styles.modalOverlay} onPress={() => setContributeTarget(null)}>
-          <Pressable style={styles.modalSheet} onPress={() => {}}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Add Funds</Text>
-              <Pressable onPress={() => setContributeTarget(null)} hitSlop={10}>
-                <AppIcon name="close" size={20} color={Colors.slate} />
-              </Pressable>
-            </View>
-            <Text style={styles.modalSub}>{contributeTarget?.name}</Text>
-
-            <View style={styles.presetRow}>
-              {['1000', '5000', '10000', '25000'].map((preset) => (
-                <Pressable
-                  key={preset}
-                  onPress={() => setContribAmount(preset)}
-                  style={[styles.presetChip, contribAmount === preset && styles.presetChipActive]}>
-                  <Text
-                    style={[
-                      styles.presetText,
-                      contribAmount === preset && styles.presetTextActive,
-                    ]}>
-                    +{state.currency.symbol}
-                    {Number(preset).toLocaleString(state.currency.locale)}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-
-            <TextInput
+        onClose={() => setContributeTarget(null)}
+        title="Add Funds"
+        eyebrow={contributeTarget?.name}>
+            <FormInput
+              label="Contribution amount"
+              prefix={state.currency.symbol}
               value={contribAmount}
               onChangeText={setContribAmount}
-              keyboardType="numeric"
-              placeholder="5000"
-              placeholderTextColor={Colors.slateLight}
-              style={styles.textInput}
+              keyboardType="decimal-pad"
+              placeholder="Enter amount"
             />
 
             <PillButton label="Contribute" onPress={submitContribution} fullWidth />
-          </Pressable>
-        </Pressable>
-      </Modal>
+      </ModalSheet>
     </SafeAreaView>
   );
 }
@@ -897,6 +851,12 @@ const styles = StyleSheet.create({
     fontSize: 28,
     fontWeight: '700',
     color: Colors.charcoal,
+  },
+  overallEmptyTitle: {
+    ...Typography.heading,
+    fontSize: 18,
+    color: Colors.charcoal,
+    marginVertical: 2,
   },
   overallOf: {
     fontSize: 14,

@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { BottomTabBarProps } from 'expo-router/js-tabs';
-import React from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
 import { AppIcon } from '@/components/ui/AppIcon';
@@ -20,19 +20,35 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export function CustomTabBar({ state, descriptors, emitter, navigateToTab, insets }: BottomTabBarProps) {
   const bottomPadding = Math.max(insets.bottom, Platform.OS === 'web' ? 12 : 10);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
   const fabScale = useSharedValue(1);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, () => setKeyboardVisible(true));
+    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const fabAnimatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: fabScale.value }],
   }));
 
   const handleFabPressIn = () => {
-    fabScale.value = withSpring(0.9, { damping: 14, stiffness: 320 });
+    fabScale.set(withSpring(0.9, { damping: 14, stiffness: 320 }));
   };
 
   const handleFabPressOut = () => {
-    fabScale.value = withSpring(1, { damping: 12, stiffness: 260 });
+    fabScale.set(withSpring(1, { damping: 12, stiffness: 260 }));
   };
+
+  if (keyboardVisible) {
+    return null;
+  }
 
   const handleFabPress = () => {
     triggerMediumTap();

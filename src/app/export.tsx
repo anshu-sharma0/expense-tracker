@@ -181,16 +181,8 @@ export default function ExportScreen() {
           <Card rounded="lg" style={styles.pdfPreviewCard}>
             <Text style={styles.pdfBrand}>Aureus Money Statement</Text>
             <Text style={styles.pdfMeta}>
-              {periodLabel} · Printable luxury summary including Income, Net Expenses, Savings Rate, Category Breakdown, and full Transaction Ledger.
+              {periodLabel} · Clean printable statement with Income, Net Expenses, Savings Rate, Category Breakdown, and Transaction Ledger.
             </Text>
-            <View style={styles.pdfBadgeRow}>
-              <View style={styles.pdfBadge}>
-                <Text style={styles.pdfBadgeText}>expo-print</Text>
-              </View>
-              <View style={styles.pdfBadge}>
-                <Text style={styles.pdfBadgeText}>expo-sharing</Text>
-              </View>
-            </View>
           </Card>
         ) : (
           <Card rounded="lg" style={styles.previewCard}>
@@ -305,22 +297,6 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     color: Colors.slate,
     lineHeight: 19,
-  },
-  pdfBadgeRow: {
-    flexDirection: 'row',
-    gap: 6,
-    marginTop: 4,
-  },
-  pdfBadge: {
-    backgroundColor: Colors.emeraldLight,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: Radius.pill,
-  },
-  pdfBadgeText: {
-    fontSize: 10.5,
-    fontWeight: '700',
-    color: Colors.emerald,
   },
   previewCard: {
     backgroundColor: Colors.surfaceMuted,

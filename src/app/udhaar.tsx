@@ -1,11 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -14,6 +12,8 @@ import { AmountText } from '@/components/ui/AmountText';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { FormInput } from '@/components/ui/FormInput';
+import { ModalSheet } from '@/components/ui/ModalSheet';
 import { PillButton } from '@/components/ui/PillButton';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
@@ -76,9 +76,8 @@ export default function UdhaarScreen() {
   };
 
   const openRepay = (entry: UdhaarEntry) => {
-    const rem = getUdhaarRemainingAmount(entry);
     setRepayTarget(entry);
-    setRepayAmount(String(rem));
+    setRepayAmount('');
     setRepayNote('');
   };
 
@@ -300,17 +299,11 @@ export default function UdhaarScreen() {
         )}
       </ScrollView>
 
-      {/* Add Udhaar Modal */}
-      <Modal visible={modalOpen} transparent animationType="fade" onRequestClose={() => setModalOpen(false)}>
-        <Pressable style={styles.overlay} onPress={() => setModalOpen(false)}>
-          <Pressable style={styles.sheet} onPress={() => {}}>
-            <View style={styles.sheetHeader}>
-              <Text style={styles.sheetTitle}>New Udhaar Entry</Text>
-              <Pressable onPress={() => setModalOpen(false)} hitSlop={8}>
-                <AppIcon name="close" size={20} color={Colors.slate} />
-              </Pressable>
-            </View>
-
+      {/* Add Udhaar Sheet */}
+      <ModalSheet
+        visible={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title="New Udhaar Entry">
             <View style={styles.dirRow}>
               <Pressable
                 onPress={() => setDirection('lent')}
@@ -328,51 +321,41 @@ export default function UdhaarScreen() {
               </Pressable>
             </View>
 
-            <TextInput
+            <FormInput
+              label="Person's name"
               value={person}
               onChangeText={setPerson}
-              placeholder="Person's name"
-              placeholderTextColor={Colors.slateLight}
-              style={styles.input}
+              placeholder="Enter name"
+              returnKeyType="next"
             />
-            <TextInput
+            <FormInput
+              label="Amount"
+              prefix={state.currency.symbol}
               value={amount}
               onChangeText={setAmount}
-              keyboardType="numeric"
-              placeholder={`Amount (${state.currency.symbol})`}
-              placeholderTextColor={Colors.slateLight}
-              style={styles.input}
+              keyboardType="decimal-pad"
+              placeholder="0"
             />
-            <TextInput
+            <FormInput
+              label="Reason or note"
               value={note}
               onChangeText={setNote}
-              placeholder="Reason or note (optional)"
-              placeholderTextColor={Colors.slateLight}
-              style={styles.input}
+              placeholder="Optional"
+              returnKeyType="done"
             />
             <PillButton label="Save Udhaar Entry" onPress={handleAdd} fullWidth />
-          </Pressable>
-        </Pressable>
-      </Modal>
+      </ModalSheet>
 
-      {/* Partial Repayment Modal */}
-      <Modal
+      {/* Partial Repayment Sheet */}
+      <ModalSheet
         visible={Boolean(repayTarget)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setRepayTarget(null)}>
-        <Pressable style={styles.overlay} onPress={() => setRepayTarget(null)}>
-          <Pressable style={styles.sheet} onPress={() => {}}>
-            <View style={styles.sheetHeader}>
-              <Text style={styles.sheetTitle}>Record Repayment</Text>
-              <Pressable onPress={() => setRepayTarget(null)} hitSlop={8}>
-                <AppIcon name="close" size={20} color={Colors.slate} />
-              </Pressable>
-            </View>
+        onClose={() => setRepayTarget(null)}
+        title="Record Repayment"
+        eyebrow={repayTarget?.person}>
             {repayTarget ? (
               <>
                 <Text style={styles.repayModalSub}>
-                  {repayTarget.person} · Remaining{' '}
+                  Remaining:{' '}
                   <AmountText
                     value={getUdhaarRemainingAmount(repayTarget)}
                     style={{ fontWeight: '700', color: Colors.charcoal }}
@@ -394,27 +377,25 @@ export default function UdhaarScreen() {
                   </Pressable>
                 </View>
 
-                <TextInput
+                <FormInput
+                  label="Repayment amount"
+                  prefix={state.currency.symbol}
                   value={repayAmount}
                   onChangeText={setRepayAmount}
-                  keyboardType="numeric"
-                  placeholder={`Repayment amount (${state.currency.symbol})`}
-                  placeholderTextColor={Colors.slateLight}
-                  style={styles.input}
+                  keyboardType="decimal-pad"
+                  placeholder={String(getUdhaarRemainingAmount(repayTarget))}
                 />
-                <TextInput
+                <FormInput
+                  label="Note"
                   value={repayNote}
                   onChangeText={setRepayNote}
-                  placeholder="Note (e.g. UPI / Cash)"
-                  placeholderTextColor={Colors.slateLight}
-                  style={styles.input}
+                  placeholder="Optional (e.g. UPI / Cash)"
+                  returnKeyType="done"
                 />
                 <PillButton label="Save Repayment" icon="check" onPress={handleRecordRepayment} fullWidth />
               </>
             ) : null}
-          </Pressable>
-        </Pressable>
-      </Modal>
+      </ModalSheet>
     </SafeAreaView>
   );
 }

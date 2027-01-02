@@ -1,6 +1,7 @@
-import React, { createContext, useCallback, useContext, useMemo, useReducer, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
-import { createSeedState } from '@/data/seed';
+import { createEmptyState } from '@/data/seed';
+import { moneyStorage } from '@/store/moneyStorage';
 import {
   Account,
   AccountingPeriodMetrics,
@@ -456,8 +457,38 @@ interface MoneyContextValue {
 const MoneyContext = createContext<MoneyContextValue | null>(null);
 
 export function MoneyProvider({ children }: { children: React.ReactNode }) {
-  const [state, dispatch] = useReducer(reducer, undefined, createSeedState);
+  const [state, dispatch] = useReducer(reducer, undefined, createEmptyState);
+  const [isHydrated, setIsHydrated] = useState(false);
   const [toast, setToast] = useState<UndoToastState | null>(null);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    moneyStorage
+      .load()
+      .then((snapshot) => {
+        if (active && snapshot) {
+          dispatch({ type: 'HYDRATE_STATE', snapshot });
+        }
+      })
+      .finally(() => {
+        if (active) setIsHydrated(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isHydrated) return;
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      void moneyStorage.save(state);
+    }, 180);
+    return () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    };
+  }, [state, isHydrated]);
 
   const dismissToast = useCallback(() => setToast(null), []);
 

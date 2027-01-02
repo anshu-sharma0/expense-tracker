@@ -82,8 +82,16 @@ export default function MoreScreen() {
             iconColor={Colors.emerald}
             iconBg={Colors.emeraldLight}
             title="Accounts"
-            subtitle={`${state.accounts.length} wallets & banks`}
-            value={<AmountText value={totalNetWorth} compact style={styles.badgeAmount} />}
+            subtitle={
+              state.accounts.length > 0
+                ? `${state.accounts.length} account${state.accounts.length > 1 ? 's' : ''}`
+                : 'No accounts yet'
+            }
+            value={
+              state.accounts.length > 0 ? (
+                <AmountText value={totalNetWorth} compact style={styles.badgeAmount} />
+              ) : undefined
+            }
             onPress={() => router.push('/accounts')}
           />
           <View style={styles.divider} />
@@ -92,7 +100,11 @@ export default function MoreScreen() {
             iconColor={Colors.goldDark}
             iconBg={Colors.goldLight}
             title="Categories"
-            subtitle={`${state.categories.length} expense & income labels`}
+            subtitle={
+              state.categories.length > 0
+                ? `${state.categories.length} label${state.categories.length > 1 ? 's' : ''}`
+                : 'No categories yet'
+            }
             onPress={() => router.push('/categories')}
           />
           <View style={styles.divider} />
@@ -101,17 +113,23 @@ export default function MoreScreen() {
             iconColor={Colors.terracotta}
             iconBg={Colors.terracottaLight}
             title="Udhaar Ledger"
-            subtitle={`${pendingUdhaar.count} unsettled entries`}
+            subtitle={
+              pendingUdhaar.count > 0
+                ? `${pendingUdhaar.count} unsettled`
+                : 'All clear'
+            }
             value={
-              <AmountText
-                value={pendingUdhaar.net}
-                compact
-                signed
-                style={[
-                  styles.badgeAmount,
-                  { color: pendingUdhaar.net >= 0 ? Colors.emerald : Colors.terracotta },
-                ]}
-              />
+              pendingUdhaar.count > 0 ? (
+                <AmountText
+                  value={pendingUdhaar.net}
+                  compact
+                  signed
+                  style={[
+                    styles.badgeAmount,
+                    { color: pendingUdhaar.net >= 0 ? Colors.emerald : Colors.terracotta },
+                  ]}
+                />
+              ) : undefined
             }
             onPress={() => router.push('/udhaar')}
           />
@@ -121,13 +139,19 @@ export default function MoreScreen() {
             iconColor="#3C6E71"
             iconBg="#E8F1F2"
             title="Recurring"
-            subtitle="Bills, EMIs, OTT & SIP reminders"
+            subtitle={
+              state.recurring.length > 0
+                ? 'Bills, EMIs, OTT & SIPs'
+                : 'No schedules yet'
+            }
             value={
-              <AmountText
-                value={recurringSummary.totalOutflowMonthly}
-                compact
-                style={styles.badgeAmount}
-              />
+              recurringSummary.totalOutflowMonthly > 0 ? (
+                <AmountText
+                  value={recurringSummary.totalOutflowMonthly}
+                  compact
+                  style={styles.badgeAmount}
+                />
+              ) : undefined
             }
             onPress={() => router.push('/recurring')}
           />
@@ -141,7 +165,11 @@ export default function MoreScreen() {
             iconColor={Colors.emerald}
             iconBg={Colors.emeraldLight}
             title="Export Reports"
-            subtitle={`CSV & Printable PDF · ${state.transactions.length} entries`}
+            subtitle={
+              state.transactions.length > 0
+                ? `CSV & PDF · ${state.transactions.length} entries`
+                : 'CSV & printable PDF reports'
+            }
             onPress={() => router.push('/export')}
           />
         </Card>

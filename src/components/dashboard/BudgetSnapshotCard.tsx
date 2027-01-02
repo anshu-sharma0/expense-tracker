@@ -14,10 +14,36 @@ interface BudgetSnapshotCardProps {
 }
 
 export function BudgetSnapshotCard({ snapshot, onPress }: BudgetSnapshotCardProps) {
-  const isOver = snapshot.ratio >= 1;
-  const isWarning = snapshot.ratio >= 0.8 && !isOver;
+  const hasLimit = snapshot.totalLimit > 0;
+  const isOver = hasLimit && snapshot.ratio >= 1;
+  const isWarning = hasLimit && snapshot.ratio >= 0.8 && !isOver;
   const barColor = isOver ? Colors.terracotta : isWarning ? Colors.gold : Colors.emerald;
-  const pct = snapshot.totalLimit > 0 ? Math.round(snapshot.ratio * 100) : 0;
+  const pct = hasLimit ? Math.round(snapshot.ratio * 100) : 0;
+
+  if (!hasLimit) {
+    return (
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel="Set monthly budget"
+        style={({ pressed }) => [pressed && { opacity: 0.92 }]}>
+        <Card rounded="lg" style={styles.card}>
+          <View style={styles.header}>
+            <View style={styles.titleBlock}>
+              <Text style={styles.title}>Monthly Budget</Text>
+              <Text style={styles.subtitle}>
+                Set a spending limit to see your safe daily allowance.
+              </Text>
+            </View>
+            <View style={styles.safePill}>
+              <Text style={styles.safeLabel}>Set up</Text>
+              <AppIcon name="chevronRight" size={14} color={Colors.emerald} />
+            </View>
+          </View>
+        </Card>
+      </Pressable>
+    );
+  }
 
   return (
     <Pressable

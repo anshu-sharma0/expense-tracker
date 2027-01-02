@@ -1,8 +1,6 @@
-import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -18,6 +16,8 @@ import { AmountText } from '@/components/ui/AmountText';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { FormInput } from '@/components/ui/FormInput';
+import { ModalSheet } from '@/components/ui/ModalSheet';
 import { PillButton } from '@/components/ui/PillButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { useMoney } from '@/store/MoneyContext';
@@ -215,7 +215,8 @@ export default function ActivityScreen() {
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled">
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag">
         {/* Segmented Switch: List View | Calendar View */}
         <View style={styles.segmentTrack}>
           <Pressable
@@ -418,31 +419,20 @@ export default function ActivityScreen() {
       </ScrollView>
 
       {/* Unified Filter Picker Sheet */}
-      <Modal
+      <ModalSheet
         visible={openSheet !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setOpenSheet(null)}>
-        <Pressable style={styles.modalOverlay} onPress={() => setOpenSheet(null)}>
-          <Pressable style={styles.modalSheet} onPress={() => {}}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.sheetTitle}>
-                {openSheet === 'account'
-                  ? 'Filter by Account'
-                  : openSheet === 'category'
-                    ? 'Filter by Category'
-                    : openSheet === 'type'
-                      ? 'Filter by Type'
-                      : openSheet === 'tag'
-                        ? 'Filter by Tag'
-                        : 'Date Range & Financial Year'}
-              </Text>
-              <Pressable onPress={() => setOpenSheet(null)} hitSlop={10}>
-                <AppIcon name="close" size={20} color={Colors.slate} />
-              </Pressable>
-            </View>
-
-            <ScrollView style={styles.sheetScroll} showsVerticalScrollIndicator={false}>
+        onClose={() => setOpenSheet(null)}
+        title={
+          openSheet === 'account'
+            ? 'Filter by Account'
+            : openSheet === 'category'
+              ? 'Filter by Category'
+              : openSheet === 'type'
+                ? 'Filter by Type'
+                : openSheet === 'tag'
+                  ? 'Filter by Tag'
+                  : 'Date Range & FY'
+        }>
               {openSheet === 'type'
                 ? TYPE_OPTIONS.map((opt) => {
                     const active = typeFilter === opt.key;
@@ -613,20 +603,20 @@ export default function ActivityScreen() {
                   <View style={styles.customRangeBox}>
                     <Text style={styles.customRangeTitle}>Custom Date Range (YYYY-MM-DD)</Text>
                     <View style={styles.customInputsRow}>
-                      <TextInput
+                      <FormInput
                         value={customStart}
                         onChangeText={setCustomStart}
-                        placeholder="2026-04-01"
-                        placeholderTextColor={Colors.slateLight}
-                        style={styles.dateInput}
+                        placeholder="YYYY-MM-DD"
+                        containerStyle={styles.flexOne}
+                        returnKeyType="next"
                       />
                       <Text style={styles.rangeArrow}>→</Text>
-                      <TextInput
+                      <FormInput
                         value={customEnd}
                         onChangeText={setCustomEnd}
-                        placeholder="2027-03-31"
-                        placeholderTextColor={Colors.slateLight}
-                        style={styles.dateInput}
+                        placeholder="YYYY-MM-DD"
+                        containerStyle={styles.flexOne}
+                        returnKeyType="done"
                       />
                     </View>
                     <PillButton
@@ -640,31 +630,16 @@ export default function ActivityScreen() {
                   </View>
                 </View>
               ) : null}
-            </ScrollView>
-          </Pressable>
-        </Pressable>
-      </Modal>
+      </ModalSheet>
 
-      {/* Transaction Detail Modal */}
-      <Modal
+      {/* Transaction Detail Sheet */}
+      <ModalSheet
         visible={Boolean(activeTx)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setActiveTx(null)}>
-        <Pressable style={styles.modalOverlay} onPress={() => setActiveTx(null)}>
-          <Pressable style={styles.modalSheet} onPress={() => {}}>
+        onClose={() => setActiveTx(null)}
+        eyebrow={activeTx ? TRANSACTION_TYPE_META[activeTx.type].label : undefined}
+        title={activeTx?.title ?? ''}>
             {activeTx ? (
               <>
-                <View style={styles.modalHeader}>
-                  <Text style={styles.modalEyebrow}>
-                    {TRANSACTION_TYPE_META[activeTx.type].label}
-                  </Text>
-                  <Pressable onPress={() => setActiveTx(null)} hitSlop={10}>
-                    <AppIcon name="close" size={20} color={Colors.slate} />
-                  </Pressable>
-                </View>
-
-                <Text style={styles.modalTitle}>{activeTx.title}</Text>
                 <AmountText
                   value={
                     activeTx.type === 'income' || activeTx.type === 'refund'
@@ -692,14 +667,6 @@ export default function ActivityScreen() {
                 <Text style={styles.ruleCallout}>
                   {TRANSACTION_TYPE_META[activeTx.type].ruleHint}
                 </Text>
-
-                {activeTx.receiptUri ? (
-                  <Image
-                    source={{ uri: activeTx.receiptUri }}
-                    style={styles.receiptPreview}
-                    contentFit="cover"
-                  />
-                ) : null}
 
                 <View style={styles.detailTable}>
                   <View style={styles.detailRow}>
@@ -758,9 +725,7 @@ export default function ActivityScreen() {
                 </View>
               </>
             ) : null}
-          </Pressable>
-        </Pressable>
-      </Modal>
+      </ModalSheet>
     </SafeAreaView>
   );
 }
@@ -1037,12 +1002,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: Radius.sm,
-  },
-  receiptPreview: {
-    width: '100%',
-    height: 150,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.surfaceMuted,
   },
   detailTable: {
     backgroundColor: Colors.background,

@@ -21,13 +21,15 @@ export function GoalsPreviewRow({
   emergencyGoal,
   onPressGoals,
 }: GoalsPreviewRowProps) {
+  const hasMonthly = monthlyTarget > 0;
   const safeMonthlySaved = Math.max(0, monthlySavings);
-  const monthlyRatio = monthlyTarget > 0 ? safeMonthlySaved / monthlyTarget : 0;
+  const monthlyRatio = hasMonthly ? safeMonthlySaved / monthlyTarget : 0;
   const monthlyPct = Math.min(100, Math.round(monthlyRatio * 100));
 
+  const hasEmergency = Boolean(emergencyGoal && emergencyGoal.target > 0);
   const emergencySaved = emergencyGoal?.saved ?? 0;
-  const emergencyTarget = emergencyGoal?.target ?? 1;
-  const emergencyRatio = emergencyTarget > 0 ? emergencySaved / emergencyTarget : 0;
+  const emergencyTarget = emergencyGoal?.target ?? 0;
+  const emergencyRatio = hasEmergency ? emergencySaved / emergencyTarget : 0;
   const emergencyPct = Math.min(100, Math.round(emergencyRatio * 100));
 
   return (
@@ -36,22 +38,28 @@ export function GoalsPreviewRow({
         style={styles.flexOne}
         onPress={onPressGoals}
         accessibilityRole="button"
-        accessibilityLabel="Open Monthly Saving goal">
+        accessibilityLabel="Open savings goals">
         <Card rounded="lg" style={styles.card}>
           <View style={styles.top}>
             <View style={styles.emeraldIcon}>
               <AppIcon name="savings" size={16} color={Colors.emerald} />
             </View>
-            <Text style={styles.pctEmerald}>{monthlyPct}%</Text>
+            {hasMonthly ? <Text style={styles.pctEmerald}>{monthlyPct}%</Text> : null}
           </View>
           <Text style={styles.label} numberOfLines={1}>
             Monthly Saving
           </Text>
-          <AmountText value={safeMonthlySaved} compact style={styles.value} />
-          <ProgressBar progress={monthlyRatio} color={Colors.emerald} height={7} />
-          <Text style={styles.target}>
-            of <AmountText value={monthlyTarget} compact style={styles.targetBold} /> target
-          </Text>
+          {hasMonthly ? (
+            <>
+              <AmountText value={safeMonthlySaved} compact style={styles.value} />
+              <ProgressBar progress={monthlyRatio} color={Colors.emerald} height={7} />
+              <Text style={styles.target}>
+                of <AmountText value={monthlyTarget} compact style={styles.targetBold} /> target
+              </Text>
+            </>
+          ) : (
+            <Text style={styles.emptyHint}>Tap to set a target</Text>
+          )}
         </Card>
       </Pressable>
 
@@ -59,27 +67,33 @@ export function GoalsPreviewRow({
         style={styles.flexOne}
         onPress={onPressGoals}
         accessibilityRole="button"
-        accessibilityLabel="Open Emergency Fund goal">
+        accessibilityLabel="Open savings goals">
         <Card tone="gold" rounded="lg" style={styles.card}>
           <View style={styles.top}>
             <View style={styles.goldIcon}>
               <AppIcon name="shield" size={16} color={Colors.goldDark} />
             </View>
-            <Text style={styles.pctGold}>{emergencyPct}%</Text>
+            {hasEmergency ? <Text style={styles.pctGold}>{emergencyPct}%</Text> : null}
           </View>
           <Text style={styles.label} numberOfLines={1}>
-            {emergencyGoal?.name ?? 'Emergency Fund'}
+            {emergencyGoal?.name ?? 'Savings Goal'}
           </Text>
-          <AmountText value={emergencySaved} compact style={styles.value} />
-          <ProgressBar
-            progress={emergencyRatio}
-            color={Colors.goldDark}
-            trackColor="rgba(255,255,255,0.65)"
-            height={7}
-          />
-          <Text style={[styles.target, { color: Colors.goldDark }]}>
-            of <AmountText value={emergencyTarget} compact style={styles.targetBold} /> goal
-          </Text>
+          {hasEmergency ? (
+            <>
+              <AmountText value={emergencySaved} compact style={styles.value} />
+              <ProgressBar
+                progress={emergencyRatio}
+                color={Colors.goldDark}
+                trackColor="rgba(255,255,255,0.65)"
+                height={7}
+              />
+              <Text style={[styles.target, { color: Colors.goldDark }]}>
+                of <AmountText value={emergencyTarget} compact style={styles.targetBold} /> goal
+              </Text>
+            </>
+          ) : (
+            <Text style={[styles.emptyHint, { color: Colors.goldDark }]}>Tap to create a goal</Text>
+          )}
         </Card>
       </Pressable>
     </View>
@@ -97,6 +111,7 @@ const styles = StyleSheet.create({
   card: {
     padding: Spacing.md,
     gap: 6,
+    minHeight: 132,
   },
   top: {
     flexDirection: 'row',
@@ -148,5 +163,10 @@ const styles = StyleSheet.create({
   targetBold: {
     fontWeight: '700',
     color: Colors.charcoal,
+  },
+  emptyHint: {
+    ...Typography.caption,
+    color: Colors.slate,
+    marginTop: 6,
   },
 });

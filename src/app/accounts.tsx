@@ -1,12 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Switch,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -14,6 +12,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AmountText } from '@/components/ui/AmountText';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { Card } from '@/components/ui/Card';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { FormInput } from '@/components/ui/FormInput';
+import { ModalSheet } from '@/components/ui/ModalSheet';
 import { PillButton } from '@/components/ui/PillButton';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
@@ -75,8 +76,8 @@ export default function AccountsScreen() {
     setType('bank');
     setIncludeInTotal(true);
     setCreditLimitInput('');
-    setBillingDateInput('18');
-    setDueDateInput('5');
+    setBillingDateInput('');
+    setDueDateInput('');
     setModalOpen(true);
   };
 
@@ -165,7 +166,18 @@ export default function AccountsScreen() {
           </View>
         </Card>
 
-        {state.accounts.map((acc) => {
+        {state.accounts.length === 0 ? (
+          <Card rounded="lg">
+            <EmptyState
+              icon="bank"
+              title="No accounts yet"
+              description="Add your bank account, cash wallet, credit card, or investment account to get started."
+              actionLabel="Add Account"
+              onAction={openCreate}
+            />
+          </Card>
+        ) : (
+          state.accounts.map((acc) => {
           const utilization = computeCreditUtilization(acc);
           return (
             <Card
@@ -244,27 +256,20 @@ export default function AccountsScreen() {
               </View>
             </Card>
           );
-        })}
+        })
+        )}
       </ScrollView>
 
-      {/* Add / Edit Account Modal */}
-      <Modal
+      {/* Add / Edit Account Sheet */}
+      <ModalSheet
         visible={modalOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setModalOpen(false)}>
-        <Pressable style={styles.overlay} onPress={() => setModalOpen(false)}>
-          <Pressable style={styles.sheet} onPress={() => {}}>
-            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              <View style={styles.sheetContent}>
-                <View style={styles.sheetHeader}>
-                  <Text style={styles.sheetTitle}>{editing ? 'Edit Account' : 'Add Account'}</Text>
-                  <Pressable onPress={() => setModalOpen(false)} hitSlop={8}>
-                    <AppIcon name="close" size={20} color={Colors.slate} />
-                  </Pressable>
-                </View>
-
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.typeRow}>
+        onClose={() => setModalOpen(false)}
+        title={editing ? 'Edit Account' : 'Add Account'}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={styles.typeRow}>
                   {ACCOUNT_TYPES.map((t) => {
                     const active = type === t.type;
                     return (
@@ -281,70 +286,58 @@ export default function AccountsScreen() {
                   })}
                 </ScrollView>
 
-                <Text style={styles.fieldLabel}>Account name</Text>
-                <TextInput
+                <FormInput
+                  label="Account name"
                   value={name}
                   onChangeText={setName}
-                  placeholder="e.g. Bank Savings"
-                  placeholderTextColor={Colors.slateLight}
-                  style={styles.input}
+                  placeholder="e.g. Primary Bank"
+                  returnKeyType="next"
                 />
 
-                <Text style={styles.fieldLabel}>Institution / subtitle</Text>
-                <TextInput
+                <FormInput
+                  label="Institution / subtitle"
                   value={institution}
                   onChangeText={setInstitution}
-                  placeholder="e.g. UPI Lite / Paytm"
-                  placeholderTextColor={Colors.slateLight}
-                  style={styles.input}
+                  placeholder="Optional"
+                  returnKeyType="next"
                 />
 
-                <Text style={styles.fieldLabel}>
-                  {type === 'credit' ? 'Current outstanding dues' : 'Current balance'} ({state.currency.symbol})
-                </Text>
-                <TextInput
+                <FormInput
+                  label={type === 'credit' ? 'Current outstanding dues' : 'Current balance'}
+                  prefix={state.currency.symbol}
                   value={balanceInput}
                   onChangeText={setBalanceInput}
-                  keyboardType="numeric"
+                  keyboardType="decimal-pad"
                   placeholder="0"
-                  placeholderTextColor={Colors.slateLight}
-                  style={styles.input}
                 />
 
                 {type === 'credit' ? (
                   <>
-                    <Text style={styles.fieldLabel}>Credit limit ({state.currency.symbol})</Text>
-                    <TextInput
+                    <FormInput
+                      label="Credit limit"
+                      prefix={state.currency.symbol}
                       value={creditLimitInput}
                       onChangeText={setCreditLimitInput}
-                      keyboardType="numeric"
-                      placeholder="250000"
-                      placeholderTextColor={Colors.slateLight}
-                      style={styles.input}
+                      keyboardType="decimal-pad"
+                      placeholder="Optional"
                     />
                     <View style={styles.twoCol}>
-                      <View style={styles.col}>
-                        <Text style={styles.fieldLabel}>Billing date (1–31)</Text>
-                        <TextInput
-                          value={billingDateInput}
-                          onChangeText={setBillingDateInput}
-                          keyboardType="number-pad"
-                          placeholder="18"
-                          placeholderTextColor={Colors.slateLight}
-                          style={styles.input}
-                        />
-                      </View>
-                      <View style={styles.col}>
-                        <Text style={styles.fieldLabel}>Due date (1–31)</Text>
-                        <TextInput
-                          value={dueDateInput}
-                          onChangeText={setDueDateInput}
-                          keyboardType="number-pad"
-                          placeholder="5"
-                          placeholderTextColor={Colors.slateLight}
-                          style={styles.input}
-                        />
-                      </View>
+                      <FormInput
+                        label="Billing date (1–31)"
+                        value={billingDateInput}
+                        onChangeText={setBillingDateInput}
+                        keyboardType="number-pad"
+                        placeholder="Optional"
+                        containerStyle={styles.col}
+                      />
+                      <FormInput
+                        label="Due date (1–31)"
+                        value={dueDateInput}
+                        onChangeText={setDueDateInput}
+                        keyboardType="number-pad"
+                        placeholder="Optional"
+                        containerStyle={styles.col}
+                      />
                     </View>
                   </>
                 ) : null}
@@ -365,7 +358,7 @@ export default function AccountsScreen() {
                   fullWidth
                 />
 
-                {editing && state.accounts.length > 1 ? (
+                {editing ? (
                   <PillButton
                     label="Delete Account"
                     variant="secondary"
@@ -377,11 +370,7 @@ export default function AccountsScreen() {
                     }}
                   />
                 ) : null}
-              </View>
-            </ScrollView>
-          </Pressable>
-        </Pressable>
-      </Modal>
+      </ModalSheet>
     </SafeAreaView>
   );
 }

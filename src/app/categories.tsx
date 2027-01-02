@@ -1,17 +1,18 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/ui/AppIcon';
 import { Card } from '@/components/ui/Card';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { FormInput } from '@/components/ui/FormInput';
+import { ModalSheet } from '@/components/ui/ModalSheet';
 import { PillButton } from '@/components/ui/PillButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { useMoney } from '@/store/MoneyContext';
@@ -118,7 +119,18 @@ export default function CategoriesScreen() {
           </Text>
         </View>
 
-        {parents.map((parent) => {
+        {parents.length === 0 ? (
+          <Card rounded="lg">
+            <EmptyState
+              icon="category"
+              title={`No ${kind} categories yet`}
+              description="Create your own categories and optional sub-categories to organize transactions."
+              actionLabel="Add Category"
+              onAction={() => openCreateModal(null)}
+            />
+          </Card>
+        ) : (
+          parents.map((parent) => {
           const subs = getSubCategories(parent.id);
           return (
             <Card key={parent.id} rounded="lg" style={styles.parentCard}>
@@ -155,48 +167,53 @@ export default function CategoriesScreen() {
               ) : null}
             </Card>
           );
-        })}
+        })
+        )}
       </ScrollView>
 
-      <Modal visible={modalOpen} transparent animationType="fade" onRequestClose={() => setModalOpen(false)}>
-        <Pressable style={styles.overlay} onPress={() => setModalOpen(false)}>
-          <Pressable style={styles.sheet} onPress={() => {}}>
-            <View style={styles.sheetHeader}>
-              <Text style={styles.sheetTitle}>
-                {parentId ? 'New Sub-Category' : `New ${kind.charAt(0).toUpperCase() + kind.slice(1)} Category`}
-              </Text>
-              <Pressable onPress={() => setModalOpen(false)} hitSlop={8}>
-                <AppIcon name="close" size={20} color={Colors.slate} />
-              </Pressable>
-            </View>
+      <ModalSheet
+        visible={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={
+          parentId
+            ? 'New Sub-Category'
+            : `New ${kind.charAt(0).toUpperCase() + kind.slice(1)} Category`
+        }>
+            {parents.length > 0 ? (
+              <>
+                <Text style={styles.fieldLabel}>Parent category (optional)</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={styles.parentPicker}>
+                  <Pressable
+                    onPress={() => setParentId(null)}
+                    style={[styles.pickChip, parentId === null && styles.pickChipActive]}>
+                    <Text style={[styles.pickChipText, parentId === null && { color: Colors.white }]}>
+                      None (Top-level)
+                    </Text>
+                  </Pressable>
+                  {parents.map((p) => (
+                    <Pressable
+                      key={p.id}
+                      onPress={() => setParentId(p.id)}
+                      style={[styles.pickChip, parentId === p.id && styles.pickChipActive]}>
+                      <Text style={[styles.pickChipText, parentId === p.id && { color: Colors.white }]}>
+                        {p.name}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              </>
+            ) : null}
 
-            <Text style={styles.fieldLabel}>Parent category (optional)</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.parentPicker}>
-              <Pressable
-                onPress={() => setParentId(null)}
-                style={[styles.pickChip, parentId === null && styles.pickChipActive]}>
-                <Text style={[styles.pickChipText, parentId === null && { color: Colors.white }]}>
-                  None (Top-level)
-                </Text>
-              </Pressable>
-              {parents.map((p) => (
-                <Pressable
-                  key={p.id}
-                  onPress={() => setParentId(p.id)}
-                  style={[styles.pickChip, parentId === p.id && styles.pickChipActive]}>
-                  <Text style={[styles.pickChipText, parentId === p.id && { color: Colors.white }]}>
-                    {p.name}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-
-            <TextInput
+            <FormInput
+              label="Name"
               value={name}
               onChangeText={setName}
               placeholder={parentId ? 'Sub-category name' : 'Category name'}
-              placeholderTextColor={Colors.slateLight}
-              style={styles.input}
+              returnKeyType="done"
             />
 
             <View style={styles.iconGrid}>
@@ -214,9 +231,7 @@ export default function CategoriesScreen() {
             </View>
 
             <PillButton label="Create Category" onPress={handleSave} fullWidth />
-          </Pressable>
-        </Pressable>
-      </Modal>
+      </ModalSheet>
     </SafeAreaView>
   );
 }
