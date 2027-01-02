@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -305,9 +305,6 @@ export default function BudgetsScreen() {
                     <View style={styles.flexOne}>
                       <Text style={styles.overallEyebrow}>Overall Monthly Budget</Text>
                       <Text style={styles.overallEmptyTitle}>Set your monthly cap</Text>
-                      <Text style={styles.overallFootText}>
-                        Track spending pace and daily safe allowance.
-                      </Text>
                     </View>
                     <View style={styles.safeBox}>
                       <Text style={styles.safeLabel}>Set</Text>
@@ -501,9 +498,9 @@ export default function BudgetsScreen() {
                   onAddFunds={
                     goal.kind === 'cumulative'
                       ? () => {
-                          setContribAmount('');
-                          setContributeTarget(goal);
-                        }
+                        setContribAmount('');
+                        setContributeTarget(goal);
+                      }
                       : undefined
                   }
                   onEdit={() => openEditGoal(goal)}
@@ -519,41 +516,41 @@ export default function BudgetsScreen() {
         visible={cycleModalOpen}
         onClose={() => setCycleModalOpen(false)}
         title="Month Start Date">
-            <Text style={styles.modalSub}>
-              Align your budget cycle & monthly savings reset to your salary day (1–28).
-            </Text>
+        <Text style={styles.modalSub}>
+          Align your budget cycle & monthly savings reset to your salary day (1–28).
+        </Text>
 
-            <View style={styles.presetRow}>
-              {START_DAY_PRESETS.map((day) => {
-                const active = state.monthStartDay === day;
-                return (
-                  <Pressable
-                    key={day}
-                    onPress={() => saveStartDay(day)}
-                    style={[styles.presetChip, active && styles.presetChipActive]}>
-                    <Text style={[styles.presetText, active && styles.presetTextActive]}>
-                      {formatOrdinalDay(day)}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+        <View style={styles.presetRow}>
+          {START_DAY_PRESETS.map((day) => {
+            const active = state.monthStartDay === day;
+            return (
+              <Pressable
+                key={day}
+                onPress={() => saveStartDay(day)}
+                style={[styles.presetChip, active && styles.presetChipActive]}>
+                <Text style={[styles.presetText, active && styles.presetTextActive]}>
+                  {formatOrdinalDay(day)}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
 
-            <FormInput
-              label="Or enter custom day (1–28)"
-              value={startDayInput}
-              onChangeText={setStartDayInput}
-              keyboardType="number-pad"
-              placeholder="1–28"
-            />
-            <PillButton
-              label="Save Start Date"
-              onPress={() => {
-                const parsed = parseInt(startDayInput.replace(/[^0-9]/g, ''), 10);
-                if (Number.isFinite(parsed)) saveStartDay(parsed);
-              }}
-              fullWidth
-            />
+        <FormInput
+          label="Or enter custom day (1–28)"
+          value={startDayInput}
+          onChangeText={setStartDayInput}
+          keyboardType="number-pad"
+          placeholder="1–28"
+        />
+        <PillButton
+          label="Save Start Date"
+          onPress={() => {
+            const parsed = parseInt(startDayInput.replace(/[^0-9]/g, ''), 10);
+            if (Number.isFinite(parsed)) saveStartDay(parsed);
+          }}
+          fullWidth
+        />
       </ModalSheet>
 
       {/* Overall Monthly Budget Sheet */}
@@ -561,15 +558,15 @@ export default function BudgetsScreen() {
         visible={overallModalOpen}
         onClose={() => setOverallModalOpen(false)}
         title="Overall Monthly Budget">
-            <FormInput
-              label="Total monthly spending cap"
-              prefix={state.currency.symbol}
-              value={overallInput}
-              onChangeText={setOverallInput}
-              keyboardType="decimal-pad"
-              placeholder="Enter limit"
-            />
-            <PillButton label="Save Overall Budget" onPress={saveOverallBudget} fullWidth />
+        <FormInput
+          label="Total monthly spending cap"
+          prefix={state.currency.symbol}
+          value={overallInput}
+          onChangeText={setOverallInput}
+          keyboardType="decimal-pad"
+          placeholder="Enter limit"
+        />
+        <PillButton label="Save Overall Budget" onPress={saveOverallBudget} fullWidth />
       </ModalSheet>
 
       {/* Add / Edit Category Budget Sheet */}
@@ -577,72 +574,72 @@ export default function BudgetsScreen() {
         visible={budgetModalOpen}
         onClose={() => setBudgetModalOpen(false)}
         title={editingBudget ? 'Update Category Limit' : 'New Category Budget'}>
-            {!editingBudget && expenseParents.length === 0 ? (
-              <>
-                <Text style={styles.modalSub}>
-                  Create an expense category first before assigning a category budget.
-                </Text>
+        {!editingBudget && expenseParents.length === 0 ? (
+          <>
+            <Text style={styles.modalSub}>
+              Create an expense category first before assigning a category budget.
+            </Text>
+            <PillButton
+              label="Go to Categories"
+              icon="plus"
+              fullWidth
+              onPress={() => {
+                setBudgetModalOpen(false);
+                router.push('/categories');
+              }}
+            />
+          </>
+        ) : (
+          <>
+            {!editingBudget ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={styles.chipRow}>
+                {expenseParents.map((cat) => {
+                  const active = selectedCatId === cat.id;
+                  return (
+                    <Pressable
+                      key={cat.id}
+                      onPress={() => setSelectedCatId(cat.id)}
+                      style={[styles.catChip, active && styles.catChipActive]}>
+                      <AppIcon name={cat.icon} size={15} color={active ? Colors.white : cat.color} />
+                      <Text style={[styles.catChipText, active && styles.catChipTextActive]}>
+                        {cat.name}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            ) : null}
+
+            <FormInput
+              label="Monthly limit"
+              prefix={state.currency.symbol}
+              value={budgetLimitInput}
+              onChangeText={setBudgetLimitInput}
+              keyboardType="decimal-pad"
+              placeholder="Enter limit"
+            />
+
+            <View style={styles.modalBtnStack}>
+              <PillButton label="Save Limit" onPress={saveBudget} fullWidth />
+              {editingBudget ? (
                 <PillButton
-                  label="Go to Categories"
-                  icon="plus"
+                  label="Remove Budget"
+                  variant="secondary"
+                  icon="trash"
                   fullWidth
                   onPress={() => {
+                    deleteBudget(editingBudget.id);
                     setBudgetModalOpen(false);
-                    router.push('/categories');
                   }}
                 />
-              </>
-            ) : (
-              <>
-                {!editingBudget ? (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    keyboardShouldPersistTaps="handled"
-                    contentContainerStyle={styles.chipRow}>
-                    {expenseParents.map((cat) => {
-                      const active = selectedCatId === cat.id;
-                      return (
-                        <Pressable
-                          key={cat.id}
-                          onPress={() => setSelectedCatId(cat.id)}
-                          style={[styles.catChip, active && styles.catChipActive]}>
-                          <AppIcon name={cat.icon} size={15} color={active ? Colors.white : cat.color} />
-                          <Text style={[styles.catChipText, active && styles.catChipTextActive]}>
-                            {cat.name}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </ScrollView>
-                ) : null}
-
-                <FormInput
-                  label="Monthly limit"
-                  prefix={state.currency.symbol}
-                  value={budgetLimitInput}
-                  onChangeText={setBudgetLimitInput}
-                  keyboardType="decimal-pad"
-                  placeholder="Enter limit"
-                />
-
-                <View style={styles.modalBtnStack}>
-                  <PillButton label="Save Limit" onPress={saveBudget} fullWidth />
-                  {editingBudget ? (
-                    <PillButton
-                      label="Remove Budget"
-                      variant="secondary"
-                      icon="trash"
-                      fullWidth
-                      onPress={() => {
-                        deleteBudget(editingBudget.id);
-                        setBudgetModalOpen(false);
-                      }}
-                    />
-                  ) : null}
-                </View>
-              </>
-            )}
+              ) : null}
+            </View>
+          </>
+        )}
       </ModalSheet>
 
       {/* Add / Edit Goal Sheet */}
@@ -650,75 +647,75 @@ export default function BudgetsScreen() {
         visible={goalModalOpen}
         onClose={() => setGoalModalOpen(false)}
         title={editingGoal ? 'Edit Goal' : 'New Savings Goal'}>
-            <View style={styles.iconPickerRow}>
-              {GOAL_ICONS.map((ic) => (
-                <Pressable
-                  key={ic}
-                  onPress={() => setGoalIcon(ic)}
-                  style={[styles.iconChoice, goalIcon === ic && styles.iconChoiceActive]}>
-                  <AppIcon name={ic} size={20} color={goalIcon === ic ? Colors.goldDark : Colors.slate} />
-                </Pressable>
-              ))}
-            </View>
+        <View style={styles.iconPickerRow}>
+          {GOAL_ICONS.map((ic) => (
+            <Pressable
+              key={ic}
+              onPress={() => setGoalIcon(ic)}
+              style={[styles.iconChoice, goalIcon === ic && styles.iconChoiceActive]}>
+              <AppIcon name={ic} size={20} color={goalIcon === ic ? Colors.goldDark : Colors.slate} />
+            </Pressable>
+          ))}
+        </View>
 
-            <FormInput
-              label="Goal name"
-              value={goalName}
-              onChangeText={setGoalName}
-              placeholder="e.g. Emergency Fund"
-              returnKeyType="next"
-            />
+        <FormInput
+          label="Goal name"
+          value={goalName}
+          onChangeText={setGoalName}
+          placeholder="e.g. Emergency Fund"
+          returnKeyType="next"
+        />
 
+        <FormInput
+          label="Target amount"
+          prefix={state.currency.symbol}
+          value={goalTarget}
+          onChangeText={setGoalTarget}
+          keyboardType="decimal-pad"
+          placeholder="Enter target"
+        />
+
+        {!editingGoal || editingGoal.kind === 'cumulative' ? (
+          <>
             <FormInput
-              label="Target amount"
+              label="Currently saved"
               prefix={state.currency.symbol}
-              value={goalTarget}
-              onChangeText={setGoalTarget}
+              value={goalSaved}
+              onChangeText={setGoalSaved}
               keyboardType="decimal-pad"
-              placeholder="Enter target"
+              placeholder="0"
             />
+            <FormInput
+              label="Monthly contribution (optional)"
+              prefix={state.currency.symbol}
+              value={goalMonthlyContrib}
+              onChangeText={setGoalMonthlyContrib}
+              keyboardType="decimal-pad"
+              placeholder="Optional"
+            />
+          </>
+        ) : null}
 
-            {!editingGoal || editingGoal.kind === 'cumulative' ? (
-              <>
-                <FormInput
-                  label="Currently saved"
-                  prefix={state.currency.symbol}
-                  value={goalSaved}
-                  onChangeText={setGoalSaved}
-                  keyboardType="decimal-pad"
-                  placeholder="0"
-                />
-                <FormInput
-                  label="Monthly contribution (optional)"
-                  prefix={state.currency.symbol}
-                  value={goalMonthlyContrib}
-                  onChangeText={setGoalMonthlyContrib}
-                  keyboardType="decimal-pad"
-                  placeholder="Optional"
-                />
-              </>
-            ) : null}
-
-            <View style={styles.modalBtnStack}>
-              <PillButton
-                label={editingGoal ? 'Save Changes' : 'Create Goal'}
-                variant="gold"
-                onPress={saveGoal}
-                fullWidth
-              />
-              {editingGoal && editingGoal.kind === 'cumulative' ? (
-                <PillButton
-                  label="Delete Goal"
-                  variant="secondary"
-                  icon="trash"
-                  fullWidth
-                  onPress={() => {
-                    deleteGoal(editingGoal.id);
-                    setGoalModalOpen(false);
-                  }}
-                />
-              ) : null}
-            </View>
+        <View style={styles.modalBtnStack}>
+          <PillButton
+            label={editingGoal ? 'Save Changes' : 'Create Goal'}
+            variant="gold"
+            onPress={saveGoal}
+            fullWidth
+          />
+          {editingGoal && editingGoal.kind === 'cumulative' ? (
+            <PillButton
+              label="Delete Goal"
+              variant="secondary"
+              icon="trash"
+              fullWidth
+              onPress={() => {
+                deleteGoal(editingGoal.id);
+                setGoalModalOpen(false);
+              }}
+            />
+          ) : null}
+        </View>
       </ModalSheet>
 
       {/* Add Funds Sheet */}
@@ -727,16 +724,16 @@ export default function BudgetsScreen() {
         onClose={() => setContributeTarget(null)}
         title="Add Funds"
         eyebrow={contributeTarget?.name}>
-            <FormInput
-              label="Contribution amount"
-              prefix={state.currency.symbol}
-              value={contribAmount}
-              onChangeText={setContribAmount}
-              keyboardType="decimal-pad"
-              placeholder="Enter amount"
-            />
+        <FormInput
+          label="Contribution amount"
+          prefix={state.currency.symbol}
+          value={contribAmount}
+          onChangeText={setContribAmount}
+          keyboardType="decimal-pad"
+          placeholder="Enter amount"
+        />
 
-            <PillButton label="Contribute" onPress={submitContribution} fullWidth />
+        <PillButton label="Contribute" onPress={submitContribution} fullWidth />
       </ModalSheet>
     </SafeAreaView>
   );
@@ -874,7 +871,11 @@ const styles = StyleSheet.create({
     borderRadius: Radius.md,
     paddingHorizontal: 12,
     paddingVertical: 7,
-    alignItems: 'flex-end',
+    display: 'flex',
+    flexDirection: 'row',
+    gap: 4,
+    justifyContent: 'center',
+    alignItems: 'center',
     minWidth: 94,
   },
   safeBoxOver: {

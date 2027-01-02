@@ -57,7 +57,11 @@ export type AppIconName =
   | 'info'
   | 'split'
   | 'undo'
-  | 'dateRange';
+  | 'dateRange'
+  | 'apparel'
+  | 'gift'
+  | 'other'
+  | 'barChart';
 
 /**
  * Strict accounting transaction types:
@@ -216,6 +220,8 @@ export interface MoneyState {
   currency: CurrencyConfig;
   accounts: Account[];
   categories: Category[];
+  /** Tracks whether default starter categories have already been seeded once. */
+  categoriesSeeded?: boolean;
   /** User's saved custom tags for quick reuse across entries. */
   savedTags: string[];
   /** Custom Month Start Date (1..28, e.g., 1st or salary day like 5th). */

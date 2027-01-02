@@ -45,6 +45,7 @@ export default function RootLayout() {
             <Stack.Screen name="categories" />
             <Stack.Screen name="udhaar" />
             <Stack.Screen name="recurring" />
+            <Stack.Screen name="stats" />
             <Stack.Screen name="export" />
           </Stack>
           <UndoToast />

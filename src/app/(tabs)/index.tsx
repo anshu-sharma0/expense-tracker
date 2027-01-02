@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { TransactionRow } from '@/components/activity/TransactionRow';
 import { BalanceHeroCard } from '@/components/dashboard/BalanceHeroCard';
 import { BudgetSnapshotCard } from '@/components/dashboard/BudgetSnapshotCard';
+import { CashflowBarChart } from '@/components/dashboard/CashflowBarChart';
 import { CategoryDonutChart } from '@/components/dashboard/CategoryDonutChart';
 import { GoalsPreviewRow } from '@/components/dashboard/GoalsPreviewRow';
 import { AppIcon } from '@/components/ui/AppIcon';
@@ -15,10 +16,8 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { useMoney } from '@/store/MoneyContext';
 import { Colors, Radius, Spacing, Typography } from '@/theme/tokens';
-import {
-  computeCategoryDonutSlices,
-  computeMonthToDateComparison,
-} from '@/utils/dashboardMetrics';
+import { filterTransactionsInCycle } from '@/utils/budgetCycle';
+import { computeMonthToDateComparison } from '@/utils/dashboardMetrics';
 import { formatMonthLabel, getGreeting } from '@/utils/format';
 
 export default function HomeScreen() {
@@ -28,7 +27,6 @@ export default function HomeScreen() {
     budgetCycle,
     monthIncome,
     monthExpense,
-    spentByCategory,
   } = useMoney();
 
   const now = useMemo(() => new Date(), []);
@@ -41,6 +39,11 @@ export default function HomeScreen() {
     [state.transactions, now]
   );
 
+  const cycleTransactions = useMemo(
+    () => filterTransactionsInCycle(state.transactions, budgetCycle),
+    [state.transactions, budgetCycle]
+  );
+
   const budgetSnapshot = useMemo(() => {
     const totalLimit = state.overallMonthlyBudget;
     const totalSpent = monthExpense;
@@ -50,11 +53,6 @@ export default function HomeScreen() {
     const safeDailySpend = remaining > 0 ? Math.round(remaining / daysLeft) : 0;
     return { totalLimit, totalSpent, remaining, ratio, daysLeft, safeDailySpend };
   }, [state.overallMonthlyBudget, monthExpense, budgetCycle.daysLeft]);
-
-  const donutData = useMemo(
-    () => computeCategoryDonutSlices(spentByCategory, state.categories, 5),
-    [spentByCategory, state.categories]
-  );
 
   const monthlySavings = monthIncome - monthExpense;
   const monthlySavingGoal = useMemo(
@@ -96,7 +94,7 @@ export default function HomeScreen() {
               </View>
               <View style={styles.flexOne}>
                 <Text style={styles.startTitle}>Start with a clean slate</Text>
-                <Text style={styles.startSub}>Set up your money tracker in three quick steps</Text>
+                <Text style={styles.startSub}>12 categories are already ready for you</Text>
               </View>
             </View>
 
@@ -117,14 +115,14 @@ export default function HomeScreen() {
               <View style={styles.stepDivider} />
 
               <Pressable
-                onPress={() => router.push('/categories')}
+                onPress={() => router.push('/quick-add')}
                 style={({ pressed }) => [styles.stepRow, pressed && styles.stepRowPressed]}>
-                <View style={styles.stepNum}>
-                  <Text style={styles.stepNumText}>2</Text>
+                <View style={[styles.stepNum, styles.stepNumAccent]}>
+                  <Text style={[styles.stepNumText, { color: Colors.white }]}>2</Text>
                 </View>
                 <View style={styles.flexOne}>
-                  <Text style={styles.stepTitle}>Create categories</Text>
-                  <Text style={styles.stepSub}>Food, bills, salary, and more</Text>
+                  <Text style={styles.stepTitle}>Log your first entry</Text>
+                  <Text style={styles.stepSub}>Tap + anytime for quick tracking</Text>
                 </View>
                 <AppIcon name="chevronRight" size={16} color={Colors.slateLight} />
               </Pressable>
@@ -132,14 +130,14 @@ export default function HomeScreen() {
               <View style={styles.stepDivider} />
 
               <Pressable
-                onPress={() => router.push('/quick-add')}
+                onPress={() => router.push('/(tabs)/budgets')}
                 style={({ pressed }) => [styles.stepRow, pressed && styles.stepRowPressed]}>
-                <View style={[styles.stepNum, styles.stepNumAccent]}>
-                  <Text style={[styles.stepNumText, { color: Colors.white }]}>3</Text>
+                <View style={styles.stepNum}>
+                  <Text style={styles.stepNumText}>3</Text>
                 </View>
                 <View style={styles.flexOne}>
-                  <Text style={styles.stepTitle}>Log your first entry</Text>
-                  <Text style={styles.stepSub}>Tap + anytime for quick tracking</Text>
+                  <Text style={styles.stepTitle}>Set a monthly budget</Text>
+                  <Text style={styles.stepSub}>Track your safe daily allowance</Text>
                 </View>
                 <AppIcon name="chevronRight" size={16} color={Colors.slateLight} />
               </Pressable>
@@ -153,10 +151,24 @@ export default function HomeScreen() {
               onPress={() => router.push('/(tabs)/budgets')}
             />
 
-            {/* 3. Category Spend Donut Chart */}
-            <CategoryDonutChart total={donutData.total} slices={donutData.slices} />
+            {/* 3. Full Interactive Pie / Donut Chart + Stats */}
+            <View>
+              <SectionHeader
+                title="Analytics"
+                actionLabel="Full stats"
+                onAction={() => router.push('/stats')}
+              />
+              <CategoryDonutChart
+                transactions={cycleTransactions}
+                title="Cycle Breakdown"
+                subtitle="Tap any row to highlight"
+              />
+            </View>
 
-            {/* 4. Savings Goals Preview */}
+            {/* 4. 7-Day Cashflow Bar Chart */}
+            <CashflowBarChart />
+
+            {/* 5. Savings Goals Preview */}
             <View>
               <SectionHeader
                 title="Savings Goals"
@@ -173,7 +185,7 @@ export default function HomeScreen() {
               />
             </View>
 
-            {/* 5. Recent Transactions */}
+            {/* 6. Recent Transactions */}
             <View>
               <SectionHeader
                 title="Recent Transactions"

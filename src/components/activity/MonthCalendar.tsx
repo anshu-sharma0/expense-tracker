@@ -6,6 +6,7 @@ import { Card } from '@/components/ui/Card';
 import { useMoney } from '@/store/MoneyContext';
 import { Colors, Radius, Spacing, Typography } from '@/theme/tokens';
 import { Transaction } from '@/types/finance';
+import { CALENDAR_WEEKDAYS, buildMonthCells } from '@/utils/calendar';
 import { formatCurrency, formatMonthLabel, toDateKey } from '@/utils/format';
 
 interface MonthCalendarProps {
@@ -17,7 +18,7 @@ interface MonthCalendarProps {
   onChangeMonth: (delta: number) => void;
 }
 
-const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+const WEEKDAYS = CALENDAR_WEEKDAYS;
 
 function formatTinyTotal(amount: number, symbol: string, isINR: boolean): string {
   if (amount <= 0) return '';
@@ -68,20 +69,7 @@ export function MonthCalendar({
     return { totalIn, totalOut };
   }, [dayTotals]);
 
-  const cells = useMemo(() => {
-    const firstDay = new Date(year, monthIndex, 1).getDay();
-    const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
-    const items: Array<{ key: string; day: number | null; dateKey?: string }> = [];
-
-    for (let i = 0; i < firstDay; i++) {
-      items.push({ key: `pad_${i}`, day: null });
-    }
-    for (let d = 1; d <= daysInMonth; d++) {
-      const dateKey = toDateKey(new Date(year, monthIndex, d));
-      items.push({ key: dateKey, day: d, dateKey });
-    }
-    return items;
-  }, [year, monthIndex]);
+  const cells = useMemo(() => buildMonthCells(year, monthIndex), [year, monthIndex]);
 
   return (
     <Card rounded="lg" style={styles.card}>

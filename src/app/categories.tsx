@@ -15,6 +15,7 @@ import { FormInput } from '@/components/ui/FormInput';
 import { ModalSheet } from '@/components/ui/ModalSheet';
 import { PillButton } from '@/components/ui/PillButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { DEFAULT_CATEGORIES } from '@/data/seed';
 import { useMoney } from '@/store/MoneyContext';
 import { Colors, Radius, Spacing, TouchTarget, Typography } from '@/theme/tokens';
 import { AppIconName, CategoryKind } from '@/types/finance';
@@ -22,16 +23,22 @@ import { AppIconName, CategoryKind } from '@/types/finance';
 const ICON_CHOICES: AppIconName[] = [
   'food',
   'coffee',
+  'groceries',
   'shopping',
+  'apparel',
   'car',
-  'travel',
+  'fuel',
+  'homeBill',
+  'utility',
+  'wifi',
   'health',
   'fitness',
-  'education',
+  'travel',
   'entertainment',
-  'wifi',
+  'gift',
+  'education',
   'sparkle',
-  'star',
+  'other',
 ];
 
 const PASTEL_PALETTES: Record<CategoryKind, { color: string; tint: string }> = {
@@ -41,12 +48,17 @@ const PASTEL_PALETTES: Record<CategoryKind, { color: string; tint: string }> = {
 };
 
 export default function CategoriesScreen() {
-  const { state, addCategory, getSubCategories } = useMoney();
+  const { state, addCategory, restoreDefaultCategories, getSubCategories } = useMoney();
   const [kind, setKind] = useState<CategoryKind>('expense');
   const [modalOpen, setModalOpen] = useState(false);
   const [name, setName] = useState('');
   const [icon, setIcon] = useState<AppIconName>('shopping');
   const [parentId, setParentId] = useState<string | null>(null);
+
+  const hasMissingDefaults = useMemo(() => {
+    const existingIds = new Set(state.categories.map((c) => c.id));
+    return DEFAULT_CATEGORIES.some((c) => !existingIds.has(c.id));
+  }, [state.categories]);
 
   const parents = useMemo(
     () => state.categories.filter((c) => c.type === kind && !c.parentId),
@@ -118,6 +130,16 @@ export default function CategoriesScreen() {
             Need vs Want is kept as a separate toggle on every transaction, never a category.
           </Text>
         </View>
+
+        {hasMissingDefaults ? (
+          <PillButton
+            label="Restore Default Categories"
+            variant="ghost"
+            icon="undo"
+            fullWidth
+            onPress={restoreDefaultCategories}
+          />
+        ) : null}
 
         {parents.length === 0 ? (
           <Card rounded="lg">

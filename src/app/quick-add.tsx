@@ -13,13 +13,16 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/ui/AppIcon';
+import { CalendarPickerModal } from '@/components/ui/CalendarPickerModal';
 import { FormInput } from '@/components/ui/FormInput';
+import { ModalSheet } from '@/components/ui/ModalSheet';
 import { PillButton } from '@/components/ui/PillButton';
 import { NewTransactionInput, useMoney } from '@/store/MoneyContext';
 import { Colors, Radius, Spacing, TouchTarget, Typography } from '@/theme/tokens';
-import { SpendIntent, TransactionType } from '@/types/finance';
+import { AppIconName, CategoryKind, SpendIntent, TransactionType } from '@/types/finance';
 import { TRANSACTION_TYPE_META, normalizeTag } from '@/utils/accounting';
-import { addDays, formatCurrency, generateId, toDateKey } from '@/utils/format';
+import { formatDatePillLabel, shiftDateKey } from '@/utils/calendar';
+import { formatCurrency, generateId, toDateKey } from '@/utils/format';
 import { triggerLightTap, triggerSuccessHaptic } from '@/utils/haptics';
 
 type PrimaryTab = 'expense' | 'income' | 'transfer' | 'investment';
@@ -37,6 +40,31 @@ const PRIMARY_TABS: { key: PrimaryTab; label: string; color: string }[] = [
   { key: 'investment', label: 'Invest', color: Colors.goldDark },
 ];
 
+const QUICK_CAT_ICONS: AppIconName[] = [
+  'food',
+  'coffee',
+  'groceries',
+  'shopping',
+  'apparel',
+  'car',
+  'fuel',
+  'homeBill',
+  'utility',
+  'health',
+  'entertainment',
+  'gift',
+  'travel',
+  'education',
+  'sparkle',
+  'other',
+];
+
+const CAT_PALETTES: Record<CategoryKind, { color: string; tint: string }> = {
+  expense: { color: Colors.terracotta, tint: Colors.terracottaLight },
+  income: { color: Colors.emerald, tint: Colors.emeraldLight },
+  investment: { color: Colors.goldDark, tint: Colors.goldLight },
+};
+
 function sanitizeDecimalInput(raw: string): string {
   const cleaned = raw.replace(/[^0-9.]/g, '');
   const dotIdx = cleaned.indexOf('.');
@@ -47,9 +75,18 @@ function sanitizeDecimalInput(raw: string): string {
 }
 
 export default function QuickAddModal() {
-  const { state, addTransaction, addTransactionsBatch, getSubCategories, addSavedTag } = useMoney();
+  const {
+    state,
+    addTransaction,
+    addTransactionsBatch,
+    addCategory,
+    getSubCategories,
+    addSavedTag,
+  } = useMoney();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const amountInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+
+  const todayKey = useMemo(() => toDateKey(new Date()), []);
 
   const expenseParents = useMemo(
     () => state.categories.filter((c) => c.type === 'expense' && !c.parentId),
@@ -73,12 +110,18 @@ export default function QuickAddModal() {
   const [selectedSubId, setSelectedSubId] = useState<string | null>(null);
   const [accountId, setAccountId] = useState<string>('');
   const [toAccountId, setToAccountId] = useState<string>('');
+  const [selectedDate, setSelectedDate] = useState<string>(todayKey);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [spendIntent, setSpendIntent] = useState<SpendIntent>('need');
   const [showTags, setShowTags] = useState(false);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [customTagInput, setCustomTagInput] = useState('');
   const [note, setNote] = useState('');
-  const [dayOffset, setDayOffset] = useState<0 | -1>(0);
+
+  // Inline Quick Add Category Modal state
+  const [newCatModalOpen, setNewCatModalOpen] = useState(false);
+  const [newCatName, setNewCatName] = useState('');
+  const [newCatIcon, setNewCatIcon] = useState<AppIconName>('shopping');
 
   // Split Expense state
   const [splitMode, setSplitMode] = useState(false);
@@ -90,6 +133,13 @@ export default function QuickAddModal() {
   const effectiveType: TransactionType =
     primaryTab === 'expense' && isRefund ? 'refund' : primaryTab;
 
+  const categoryKind: CategoryKind =
+    primaryTab === 'income'
+      ? 'income'
+      : primaryTab === 'investment'
+        ? 'investment'
+        : 'expense';
+
   const parentCategories =
     primaryTab === 'income'
       ? incomeParents
@@ -97,7 +147,6 @@ export default function QuickAddModal() {
         ? investParents
         : expenseParents;
 
-  // Always keep derived selections valid even if user starts empty and adds accounts/categories mid-flow
   const effectiveAccountId = state.accounts.some((a) => a.id === accountId)
     ? accountId
     : (state.accounts.find((a) => a.type === 'bank')?.id ?? state.accounts[0]?.id ?? '');
@@ -130,7 +179,8 @@ export default function QuickAddModal() {
     selectedSubId && subCategories.some((s) => s.id === selectedSubId) ? selectedSubId : null;
 
   const parsedAmount = Number(amountStr);
-  const numericTotal = amountStr !== '' && Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0;
+  const numericTotal =
+    amountStr !== '' && Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0;
 
   const normalizedSplits = useMemo(
     () =>
@@ -158,6 +208,15 @@ export default function QuickAddModal() {
       ? '#2F6F62'
       : (PRIMARY_TABS.find((t) => t.key === primaryTab)?.color ?? Colors.emerald);
 
+  const canGoNextDay = selectedDate < todayKey;
+
+  const handleStepDate = (delta: number) => {
+    const next = shiftDateKey(selectedDate, delta);
+    if (next > todayKey) return;
+    triggerLightTap();
+    setSelectedDate(next);
+  };
+
   const handleTabChange = (next: PrimaryTab) => {
     triggerLightTap();
     setPrimaryTab(next);
@@ -167,6 +226,36 @@ export default function QuickAddModal() {
       setIsRefund(false);
       setSplitMode(false);
     }
+  };
+
+  const openInlineNewCategory = () => {
+    Keyboard.dismiss();
+    triggerLightTap();
+    setNewCatName('');
+    setNewCatIcon(
+      categoryKind === 'income'
+        ? 'sparkle'
+        : categoryKind === 'investment'
+          ? 'trendingUp'
+          : 'shopping'
+    );
+    setNewCatModalOpen(true);
+  };
+
+  const saveInlineCategory = () => {
+    const clean = newCatName.trim();
+    if (!clean) return;
+    const palette = CAT_PALETTES[categoryKind];
+    addCategory({
+      name: clean,
+      type: categoryKind,
+      icon: newCatIcon,
+      color: palette.color,
+      tint: palette.tint,
+    });
+    triggerSuccessHaptic();
+    setNewCatModalOpen(false);
+    setNewCatName('');
   };
 
   const toggleTag = (tag: string) => {
@@ -255,7 +344,6 @@ export default function QuickAddModal() {
   const saveEntry = () => {
     if (!canSave) return;
     Keyboard.dismiss();
-    const entryDate = toDateKey(addDays(new Date(), dayOffset));
 
     if (splitMode && primaryTab === 'expense' && !isRefund) {
       const splitGroupId = generateId('split');
@@ -272,7 +360,7 @@ export default function QuickAddModal() {
           splitGroupId,
           title: note.trim() ? `${note.trim()} (${cat?.name ?? 'Split'})` : (cat?.name ?? 'Split Expense'),
           note: note.trim() || `Split bill · ${normalizedSplits.length} parts`,
-          date: entryDate,
+          date: selectedDate,
         };
       });
       addTransactionsBatch(
@@ -308,7 +396,7 @@ export default function QuickAddModal() {
       tags: selectedTags,
       title: note.trim() ? note.trim() : fallbackTitle,
       note: note.trim() ? note.trim() : undefined,
-      date: entryDate,
+      date: selectedDate,
     });
     triggerSuccessHaptic();
     router.back();
@@ -342,7 +430,7 @@ export default function QuickAddModal() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag">
-          {/* 4-Segment Type Toggle */}
+          {/* 1. 4-Segment Type Toggle */}
           <View style={styles.segmentTrack}>
             {PRIMARY_TABS.map((tab) => {
               const active = primaryTab === tab.key;
@@ -391,7 +479,7 @@ export default function QuickAddModal() {
             </View>
           ) : null}
 
-          {/* Hero Native Numeric Input Card */}
+          {/* 2. Hero Native Numeric Input Card */}
           <Pressable
             onPress={() => amountInputRef.current?.focus()}
             style={[
@@ -424,23 +512,15 @@ export default function QuickAddModal() {
             </Text>
           </Pressable>
 
-          {/* Account Selector + Date Toggle */}
+          {/* 3. Account Selector */}
           <View style={styles.section}>
-            <View style={styles.labelRow}>
-              <Text style={styles.sectionLabel}>
-                {needsToAccount
-                  ? 'From Account'
-                  : effectiveType === 'income' || effectiveType === 'refund'
-                    ? 'To Account'
-                    : 'Account'}
-              </Text>
-              <Pressable
-                onPress={() => setDayOffset((d) => (d === 0 ? -1 : 0))}
-                style={styles.dateChip}>
-                <AppIcon name="calendar" size={13} color={Colors.emerald} />
-                <Text style={styles.dateChipText}>{dayOffset === 0 ? 'Today' : 'Yesterday'}</Text>
-              </Pressable>
-            </View>
+            <Text style={styles.sectionLabel}>
+              {needsToAccount
+                ? 'From Account'
+                : effectiveType === 'income' || effectiveType === 'refund'
+                  ? 'To Account'
+                  : 'Account'}
+            </Text>
 
             {state.accounts.length === 0 ? (
               <Pressable
@@ -531,196 +611,250 @@ export default function QuickAddModal() {
             </View>
           ) : null}
 
-          {/* Split Expense Builder OR Category Grid */}
+          {/* 4. Category Grid (12 defaults + inline '+ Add' tile) OR Split Builder */}
           {splitMode && primaryTab === 'expense' && !isRefund ? (
-            expenseParents.length === 0 ? (
-              <Pressable
-                onPress={() => router.push('/categories')}
-                style={styles.emptyInlineCard}>
-                <View style={styles.emptyInlineIcon}>
-                  <AppIcon name="category" size={18} color={Colors.goldDark} />
+            <View style={styles.splitCard}>
+              <View style={styles.splitHeader}>
+                <View>
+                  <Text style={styles.splitTitle}>Split Across Categories</Text>
+                  <Text
+                    style={[
+                      styles.splitRemaining,
+                      { color: Math.abs(splitRemaining) < 0.01 ? Colors.emerald : Colors.terracotta },
+                    ]}>
+                    {numericTotal <= 0
+                      ? 'Enter a total amount above'
+                      : Math.abs(splitRemaining) < 0.01
+                        ? 'Balanced'
+                        : `${state.currency.symbol}${Math.abs(splitRemaining).toLocaleString(state.currency.locale)} ${splitRemaining > 0 ? 'remaining' : 'over total'}`}
+                  </Text>
                 </View>
-                <View style={styles.flexOne}>
-                  <Text style={styles.emptyInlineTitle}>No expense categories yet</Text>
-                  <Text style={styles.emptyInlineSub}>Add categories to split this bill</Text>
-                </View>
-                <AppIcon name="plus" size={18} color={Colors.goldDark} />
-              </Pressable>
-            ) : (
-              <View style={styles.splitCard}>
-                <View style={styles.splitHeader}>
-                  <View>
-                    <Text style={styles.splitTitle}>Split Across Categories</Text>
-                    <Text
-                      style={[
-                        styles.splitRemaining,
-                        { color: Math.abs(splitRemaining) < 0.01 ? Colors.emerald : Colors.terracotta },
-                      ]}>
-                      {numericTotal <= 0
-                        ? 'Enter a total amount above'
-                        : Math.abs(splitRemaining) < 0.01
-                          ? 'Balanced'
-                          : `${state.currency.symbol}${Math.abs(splitRemaining).toLocaleString(state.currency.locale)} ${splitRemaining > 0 ? 'remaining' : 'over total'}`}
-                    </Text>
-                  </View>
-                  <Pressable onPress={splitEvenly} style={styles.evenBtn}>
-                    <Text style={styles.evenBtnText}>Split evenly</Text>
-                  </Pressable>
-                </View>
-
-                {normalizedSplits.map((row, idx) => (
-                  <View key={row.id} style={styles.splitRow}>
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      keyboardShouldPersistTaps="handled"
-                      style={styles.splitCatScroll}
-                      contentContainerStyle={styles.chipScroll}>
-                      {expenseParents.map((cat) => {
-                        const active = row.resolvedCategoryId === cat.id;
-                        return (
-                          <Pressable
-                            key={cat.id}
-                            onPress={() => updateSplitRow(row.id, { categoryId: cat.id })}
-                            style={[
-                              styles.splitCatPill,
-                              active && { backgroundColor: cat.color, borderColor: cat.color },
-                            ]}>
-                            <Text style={[styles.splitCatText, active && { color: Colors.white }]}>
-                              {cat.name.split(' ')[0]}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
-                    </ScrollView>
-                    <TextInput
-                      value={row.amountStr}
-                      onChangeText={(val) =>
-                        updateSplitRow(row.id, { amountStr: sanitizeDecimalInput(val) })
-                      }
-                      onFocus={scrollToEndSoon}
-                      keyboardType="decimal-pad"
-                      placeholder={`#${idx + 1}`}
-                      placeholderTextColor={Colors.slateLight}
-                      style={styles.splitAmtInput}
-                    />
-                    {splits.length > 2 ? (
-                      <Pressable onPress={() => removeSplitRow(row.id)} hitSlop={8}>
-                        <AppIcon name="close" size={16} color={Colors.slateLight} />
-                      </Pressable>
-                    ) : null}
-                  </View>
-                ))}
-
-                <Pressable onPress={addSplitRow} style={styles.addSplitBtn}>
-                  <AppIcon name="plus" size={14} color={Colors.emerald} />
-                  <Text style={styles.addSplitText}>Add another category</Text>
+                <Pressable onPress={splitEvenly} style={styles.evenBtn}>
+                  <Text style={styles.evenBtnText}>Split evenly</Text>
                 </Pressable>
               </View>
-            )
+
+              {normalizedSplits.map((row, idx) => (
+                <View key={row.id} style={styles.splitRow}>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    keyboardShouldPersistTaps="handled"
+                    style={styles.splitCatScroll}
+                    contentContainerStyle={styles.chipScroll}>
+                    {expenseParents.map((cat) => {
+                      const active = row.resolvedCategoryId === cat.id;
+                      return (
+                        <Pressable
+                          key={cat.id}
+                          onPress={() => updateSplitRow(row.id, { categoryId: cat.id })}
+                          style={[
+                            styles.splitCatPill,
+                            active && { backgroundColor: cat.color, borderColor: cat.color },
+                          ]}>
+                          <Text style={[styles.splitCatText, active && { color: Colors.white }]}>
+                            {cat.name}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                  <TextInput
+                    value={row.amountStr}
+                    onChangeText={(val) =>
+                      updateSplitRow(row.id, { amountStr: sanitizeDecimalInput(val) })
+                    }
+                    onFocus={scrollToEndSoon}
+                    keyboardType="decimal-pad"
+                    placeholder={`#${idx + 1}`}
+                    placeholderTextColor={Colors.slateLight}
+                    style={styles.splitAmtInput}
+                  />
+                  {splits.length > 2 ? (
+                    <Pressable onPress={() => removeSplitRow(row.id)} hitSlop={8}>
+                      <AppIcon name="close" size={16} color={Colors.slateLight} />
+                    </Pressable>
+                  ) : null}
+                </View>
+              ))}
+
+              <Pressable onPress={addSplitRow} style={styles.addSplitBtn}>
+                <AppIcon name="plus" size={14} color={Colors.emerald} />
+                <Text style={styles.addSplitText}>Add another category</Text>
+              </Pressable>
+            </View>
           ) : effectiveType !== 'transfer' ? (
             <View style={styles.section}>
               <View style={styles.labelRow}>
                 <Text style={styles.sectionLabel}>
                   {effectiveType === 'investment' ? 'Asset Class' : 'Category'}
                 </Text>
-                {parentCategories.length > 0 ? (
-                  <Pressable onPress={() => router.push('/categories')} hitSlop={6}>
-                    <Text style={styles.manageLink}>Manage</Text>
-                  </Pressable>
-                ) : null}
+                <Pressable onPress={() => router.push('/categories')} hitSlop={6}>
+                  <Text style={styles.manageLink}>Manage</Text>
+                </Pressable>
               </View>
 
-              {parentCategories.length === 0 ? (
-                <Pressable
-                  onPress={() => router.push('/categories')}
-                  style={styles.emptyInlineCard}>
-                  <View style={[styles.emptyInlineIcon, { backgroundColor: Colors.goldLight }]}>
-                    <AppIcon name="category" size={18} color={Colors.goldDark} />
-                  </View>
-                  <View style={styles.flexOne}>
-                    <Text style={styles.emptyInlineTitle}>No categories yet</Text>
-                    <Text style={styles.emptyInlineSub}>Tap to create your first category</Text>
-                  </View>
-                  <AppIcon name="plus" size={18} color={Colors.goldDark} />
-                </Pressable>
-              ) : (
-                <>
-                  <View style={styles.iconGrid}>
-                    {parentCategories.map((cat) => {
-                      const active = effectiveParentId === cat.id;
-                      return (
-                        <Pressable
-                          key={cat.id}
-                          onPress={() => {
-                            triggerLightTap();
-                            setSelectedParentId(cat.id);
-                            setSelectedSubId(null);
-                          }}
-                          accessibilityRole="button"
-                          accessibilityState={{ selected: active }}
-                          style={[
-                            styles.gridTile,
-                            active && { borderColor: cat.color, backgroundColor: cat.tint },
-                          ]}>
-                          <View
-                            style={[
-                              styles.gridIconWrap,
-                              { backgroundColor: active ? Colors.surface : cat.tint },
-                            ]}>
-                            <AppIcon name={cat.icon} size={18} color={cat.color} />
-                          </View>
-                          <Text
-                            style={[
-                              styles.gridLabel,
-                              active && { color: Colors.charcoal, fontWeight: '700' },
-                            ]}
-                            numberOfLines={1}>
-                            {cat.name.split(' ')[0]}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
+              <View style={styles.iconGrid}>
+                {parentCategories.map((cat) => {
+                  const active = effectiveParentId === cat.id;
+                  return (
+                    <Pressable
+                      key={cat.id}
+                      onPress={() => {
+                        triggerLightTap();
+                        setSelectedParentId(cat.id);
+                        setSelectedSubId(null);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      style={[
+                        styles.gridTile,
+                        active && { borderColor: cat.color, backgroundColor: cat.tint },
+                      ]}>
+                      <View
+                        style={[
+                          styles.gridIconWrap,
+                          { backgroundColor: active ? Colors.surface : cat.tint },
+                        ]}>
+                        <AppIcon name={cat.icon} size={18} color={cat.color} />
+                      </View>
+                      <Text
+                        style={[
+                          styles.gridLabel,
+                          active && { color: Colors.charcoal, fontWeight: '700' },
+                        ]}
+                        numberOfLines={1}>
+                        {cat.name}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
 
-                  {subCategories.length > 0 ? (
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      keyboardShouldPersistTaps="handled"
-                      contentContainerStyle={styles.chipScroll}>
+                {/* Inline + Add Custom Category Tile */}
+                <Pressable
+                  onPress={openInlineNewCategory}
+                  accessibilityRole="button"
+                  accessibilityLabel="Add new category"
+                  style={({ pressed }) => [
+                    styles.gridTile,
+                    styles.addCatTile,
+                    pressed && { opacity: 0.72 },
+                  ]}>
+                  <View style={[styles.gridIconWrap, { backgroundColor: Colors.emeraldLight }]}>
+                    <AppIcon name="plus" size={18} color={Colors.emerald} />
+                  </View>
+                  <Text style={[styles.gridLabel, { color: Colors.emerald, fontWeight: '700' }]}>
+                    Add
+                  </Text>
+                </Pressable>
+              </View>
+
+              {subCategories.length > 0 ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={styles.chipScroll}>
+                  <Pressable
+                    onPress={() => setSelectedSubId(null)}
+                    style={[styles.subChip, effectiveSubId === null && styles.subChipActive]}>
+                    <Text
+                      style={[
+                        styles.subChipText,
+                        effectiveSubId === null && styles.subChipTextActive,
+                      ]}>
+                      General
+                    </Text>
+                  </Pressable>
+                  {subCategories.map((sub) => {
+                    const active = effectiveSubId === sub.id;
+                    return (
                       <Pressable
-                        onPress={() => setSelectedSubId(null)}
-                        style={[styles.subChip, effectiveSubId === null && styles.subChipActive]}>
-                        <Text
-                          style={[
-                            styles.subChipText,
-                            effectiveSubId === null && styles.subChipTextActive,
-                          ]}>
-                          General
+                        key={sub.id}
+                        onPress={() => setSelectedSubId(sub.id)}
+                        style={[styles.subChip, active && styles.subChipActive]}>
+                        <Text style={[styles.subChipText, active && styles.subChipTextActive]}>
+                          {sub.name}
                         </Text>
                       </Pressable>
-                      {subCategories.map((sub) => {
-                        const active = effectiveSubId === sub.id;
-                        return (
-                          <Pressable
-                            key={sub.id}
-                            onPress={() => setSelectedSubId(sub.id)}
-                            style={[styles.subChip, active && styles.subChipActive]}>
-                            <Text style={[styles.subChipText, active && styles.subChipTextActive]}>
-                              {sub.name}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
-                    </ScrollView>
-                  ) : null}
-                </>
-              )}
+                    );
+                  })}
+                </ScrollView>
+              ) : null}
             </View>
           ) : null}
 
-          {/* Need vs Want Toggle */}
+          {/* 5. Note directly below Date */}
+          <FormInput
+            label="Note"
+            value={note}
+            onChangeText={setNote}
+            onFocus={scrollToEndSoon}
+            placeholder="Title or note"
+            returnKeyType="done"
+            onSubmitEditing={() => Keyboard.dismiss()}
+          />
+
+          {/* 6. Date Stepper (‹ | Date | › | Calendar Icon) */}
+          <View style={styles.section}>
+            <Text style={styles.sectionLabel}>Date</Text>
+            <View style={styles.dateBar}>
+              <Pressable
+                onPress={() => handleStepDate(-1)}
+                accessibilityRole="button"
+                accessibilityLabel="Previous day"
+                style={({ pressed }) => [styles.dateArrowBtn, pressed && { opacity: 0.7 }]}>
+                <AppIcon name="chevronLeft" size={18} color={Colors.charcoal} />
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  Keyboard.dismiss();
+                  triggerLightTap();
+                  setCalendarOpen(true);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Open calendar to choose date"
+                style={({ pressed }) => [styles.dateCenterBtn, pressed && { opacity: 0.75 }]}>
+                <Text style={styles.dateCenterText} numberOfLines={1}>
+                  {formatDatePillLabel(selectedDate)}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => handleStepDate(1)}
+                disabled={!canGoNextDay}
+                accessibilityRole="button"
+                accessibilityLabel="Next day"
+                style={({ pressed }) => [
+                  styles.dateArrowBtn,
+                  !canGoNextDay && styles.dateArrowDisabled,
+                  pressed && canGoNextDay && { opacity: 0.7 },
+                ]}>
+                <AppIcon
+                  name="chevronRight"
+                  size={18}
+                  color={canGoNextDay ? Colors.charcoal : Colors.slateLight}
+                />
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  Keyboard.dismiss();
+                  triggerLightTap();
+                  setCalendarOpen(true);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Open calendar picker"
+                style={({ pressed }) => [styles.calendarIconBtn, pressed && { opacity: 0.75 }]}>
+                <AppIcon name="calendar" size={19} color={Colors.emerald} />
+              </Pressable>
+            </View>
+          </View>
+
+
+
+          {/* 7. Need vs Want Toggle */}
           {effectiveType === 'expense' || effectiveType === 'refund' ? (
             <View style={styles.needWantRow}>
               <Text style={styles.sectionLabel}>Intent</Text>
@@ -743,18 +877,7 @@ export default function QuickAddModal() {
             </View>
           ) : null}
 
-          {/* Title / Note */}
-          <FormInput
-            label="Note"
-            value={note}
-            onChangeText={setNote}
-            onFocus={scrollToEndSoon}
-            placeholder="Title or note (optional)"
-            returnKeyType="done"
-            onSubmitEditing={() => Keyboard.dismiss()}
-          />
-
-          {/* Collapsible Tags Section (keeps screen minimal by default) */}
+          {/* 8. Collapsible Tags Section */}
           <Pressable
             onPress={() => {
               triggerLightTap();
@@ -766,11 +889,7 @@ export default function QuickAddModal() {
                 ? `Tags (${selectedTags.map((t) => `#${t}`).join(' ')})`
                 : 'Add tags (optional)'}
             </Text>
-            <AppIcon
-              name={showTags ? 'close' : 'plus'}
-              size={15}
-              color={Colors.emerald}
-            />
+            <AppIcon name={showTags ? 'close' : 'plus'} size={15} color={Colors.emerald} />
           </Pressable>
 
           {showTags ? (
@@ -835,6 +954,51 @@ export default function QuickAddModal() {
           />
         </View>
       </KeyboardAvoidingView>
+
+      {/* Reusable Calendar Date Picker Modal */}
+      <CalendarPickerModal
+        visible={calendarOpen}
+        selectedDate={selectedDate}
+        maxDate={todayKey}
+        title="Pick Transaction Date"
+        onSelectDate={(dateKey) => setSelectedDate(dateKey)}
+        onClose={() => setCalendarOpen(false)}
+      />
+
+      {/* Inline Quick Create Category Sheet */}
+      <ModalSheet
+        visible={newCatModalOpen}
+        onClose={() => setNewCatModalOpen(false)}
+        title={`New ${categoryKind.charAt(0).toUpperCase() + categoryKind.slice(1)} Category`}>
+        <FormInput
+          label="Category name"
+          value={newCatName}
+          onChangeText={setNewCatName}
+          placeholder="e.g. Subscriptions, Pet Care"
+          returnKeyType="done"
+          onSubmitEditing={saveInlineCategory}
+        />
+        <View style={styles.catIconPickerGrid}>
+          {QUICK_CAT_ICONS.map((ic) => {
+            const active = newCatIcon === ic;
+            return (
+              <Pressable
+                key={ic}
+                onPress={() => setNewCatIcon(ic)}
+                style={[styles.catIconChoice, active && styles.catIconChoiceActive]}>
+                <AppIcon name={ic} size={20} color={active ? Colors.emerald : Colors.slate} />
+              </Pressable>
+            );
+          })}
+        </View>
+        <PillButton
+          label="Add Category"
+          icon="plus"
+          disabled={!newCatName.trim()}
+          onPress={saveInlineCategory}
+          fullWidth
+        />
+      </ModalSheet>
     </SafeAreaView>
   );
 }
@@ -942,10 +1106,10 @@ const styles = StyleSheet.create({
     borderRadius: Radius.xl,
     borderWidth: 1.5,
     borderColor: Colors.border,
-    paddingVertical: Spacing.lg,
+    paddingVertical: Spacing.md,
     paddingHorizontal: Spacing.md,
     alignItems: 'center',
-    gap: 4,
+    gap: 3,
   },
   amountEyebrow: {
     ...Typography.micro,
@@ -959,15 +1123,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     width: '100%',
-    minHeight: 54,
+    minHeight: 52,
   },
   currencySign: {
     fontSize: 30,
     fontWeight: '600',
   },
   amountInput: {
-    fontSize: 42,
-    lineHeight: 48,
+    fontSize: 40,
+    lineHeight: 46,
     fontWeight: '700',
     letterSpacing: -1,
     color: Colors.charcoal,
@@ -1024,21 +1188,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: Colors.charcoal,
   },
-  dateChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    minHeight: 30,
-    paddingHorizontal: 11,
-    borderRadius: Radius.pill,
-    backgroundColor: Colors.emeraldLight,
-    borderWidth: 1,
-    borderColor: '#C5DDD6',
-  },
-  dateChipText: {
-    ...Typography.micro,
-    color: Colors.emerald,
-  },
   emptyInlineCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1074,8 +1223,8 @@ const styles = StyleSheet.create({
   },
   gridTile: {
     width: '23%',
-    flexGrow: 1,
-    minHeight: 68,
+    flexGrow: 0,
+    minHeight: 70,
     borderRadius: Radius.md,
     backgroundColor: Colors.surface,
     borderWidth: 1,
@@ -1083,8 +1232,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 6,
-    paddingHorizontal: 4,
+    paddingHorizontal: 3,
     gap: 4,
+  },
+  addCatTile: {
+    borderStyle: 'dashed',
+    borderColor: '#BDD5CD',
+    backgroundColor: '#F6FBF9',
   },
   gridIconWrap: {
     width: 34,
@@ -1094,9 +1248,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   gridLabel: {
-    fontSize: 10.5,
+    fontSize: 10,
     fontWeight: '500',
     color: Colors.slate,
+    textAlign: 'center',
   },
   subChip: {
     minHeight: 34,
@@ -1117,6 +1272,51 @@ const styles = StyleSheet.create({
   },
   subChipTextActive: {
     color: Colors.white,
+  },
+  dateBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  dateArrowBtn: {
+    width: TouchTarget.min,
+    height: TouchTarget.min,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dateArrowDisabled: {
+    opacity: 0.4,
+  },
+  dateCenterBtn: {
+    flex: 1,
+    minHeight: TouchTarget.min,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.sm,
+  },
+  dateCenterText: {
+    ...Typography.bodyMedium,
+    fontWeight: '600',
+    color: Colors.charcoal,
+    fontVariant: ['tabular-nums'],
+  },
+  calendarIconBtn: {
+    width: TouchTarget.min,
+    height: TouchTarget.min,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.emeraldLight,
+    borderWidth: 1,
+    borderColor: '#C5DDD6',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   splitCard: {
     backgroundColor: Colors.surface,
@@ -1287,6 +1487,25 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     fontWeight: '700',
     color: Colors.charcoal,
+  },
+  catIconPickerGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.xs,
+    justifyContent: 'space-between',
+  },
+  catIconChoice: {
+    width: TouchTarget.min,
+    height: TouchTarget.min,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  catIconChoiceActive: {
+    backgroundColor: Colors.emeraldLight,
+    borderWidth: 1.5,
+    borderColor: Colors.emerald,
   },
   footer: {
     paddingHorizontal: Spacing.lg,

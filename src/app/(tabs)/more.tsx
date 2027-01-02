@@ -158,8 +158,17 @@ export default function MoreScreen() {
         </Card>
 
         {/* Data & Export */}
-        <Text style={styles.sectionLabel}>Data</Text>
+        <Text style={styles.sectionLabel}>Insights & Data</Text>
         <Card rounded="lg" padded={false} style={styles.groupCard}>
+          <MenuItemRow
+            icon="barChart"
+            iconColor={Colors.goldDark}
+            iconBg={Colors.goldLight}
+            title="Analytics & Stats"
+            subtitle="Pie charts, cashflow & breakdowns"
+            onPress={() => router.push('/stats')}
+          />
+          <View style={styles.divider} />
           <MenuItemRow
             icon="export"
             iconColor={Colors.emerald}

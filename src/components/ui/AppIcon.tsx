@@ -70,6 +70,10 @@ const ICON_MAP: Record<AppIconName, IconSpec> = {
   split: { ios: 'arrow.triangle.branch', android: 'call_split' },
   undo: { ios: 'arrow.uturn.backward', android: 'undo' },
   dateRange: { ios: 'calendar.badge.clock', android: 'date_range' },
+  apparel: { ios: 'tshirt.fill', android: 'apparel' },
+  gift: { ios: 'gift.fill', android: 'card_giftcard' },
+  other: { ios: 'ellipsis.circle.fill', android: 'more_horiz' },
+  barChart: { ios: 'chart.bar.fill', android: 'bar_chart' },
 };
 
 interface AppIconProps {

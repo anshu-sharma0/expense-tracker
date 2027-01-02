@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
-import { createEmptyState } from '@/data/seed';
+import { DEFAULT_CATEGORIES, createEmptyState } from '@/data/seed';
 import { moneyStorage } from '@/store/moneyStorage';
 import {
   Account,
@@ -50,6 +50,7 @@ type Action =
   | { type: 'TOGGLE_ACCOUNT_IN_TOTAL'; id: string }
   | { type: 'DELETE_ACCOUNT'; id: string }
   | { type: 'ADD_CATEGORY'; category: Omit<Category, 'id'> }
+  | { type: 'RESTORE_DEFAULT_CATEGORIES' }
   | { type: 'ADD_SAVED_TAG'; tag: string }
   | { type: 'SET_MONTH_START_DAY'; day: number }
   | { type: 'SET_OVERALL_BUDGET'; limit: number }
@@ -195,6 +196,18 @@ function reducer(state: MoneyState, action: Action): MoneyState {
           { ...action.category, id: generateId('cat'), isCustom: true },
         ],
       };
+
+    case 'RESTORE_DEFAULT_CATEGORIES': {
+      const existingIds = new Set(state.categories.map((c) => c.id));
+      const missing = DEFAULT_CATEGORIES.filter((c) => !existingIds.has(c.id));
+      if (missing.length === 0) return state;
+      return {
+        ...state,
+        updatedAt: nowIso,
+        categoriesSeeded: true,
+        categories: [...state.categories, ...missing],
+      };
+    }
 
     case 'ADD_SAVED_TAG': {
       const clean = normalizeTag(action.tag);
@@ -436,6 +449,7 @@ interface MoneyContextValue {
   toggleAccountInTotal: (id: string) => void;
   deleteAccount: (id: string) => void;
   addCategory: (category: Omit<Category, 'id'>) => void;
+  restoreDefaultCategories: () => void;
   addSavedTag: (tag: string) => void;
   upsertBudget: (categoryId: string, limit: number) => void;
   deleteBudget: (id: string) => void;
@@ -467,9 +481,17 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
     moneyStorage
       .load()
       .then((snapshot) => {
-        if (active && snapshot) {
-          dispatch({ type: 'HYDRATE_STATE', snapshot });
-        }
+        if (!active || !snapshot) return;
+        const needsDefaultCats =
+          !snapshot.categoriesSeeded && snapshot.categories.length === 0;
+        const nextSnapshot: MoneyState = needsDefaultCats
+          ? {
+              ...snapshot,
+              categories: DEFAULT_CATEGORIES,
+              categoriesSeeded: true,
+            }
+          : snapshot;
+        dispatch({ type: 'HYDRATE_STATE', snapshot: nextSnapshot });
       })
       .finally(() => {
         if (active) setIsHydrated(true);
@@ -598,6 +620,10 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
     (category: Omit<Category, 'id'>) => dispatch({ type: 'ADD_CATEGORY', category }),
     []
   );
+  const restoreDefaultCategories = useCallback(
+    () => dispatch({ type: 'RESTORE_DEFAULT_CATEGORIES' }),
+    []
+  );
   const addSavedTag = useCallback((tag: string) => dispatch({ type: 'ADD_SAVED_TAG', tag }), []);
   const setMonthStartDay = useCallback(
     (day: number) => dispatch({ type: 'SET_MONTH_START_DAY', day }),
@@ -723,6 +749,7 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
       toggleAccountInTotal,
       deleteAccount,
       addCategory,
+      restoreDefaultCategories,
       addSavedTag,
       upsertBudget,
       deleteBudget,
@@ -759,6 +786,7 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
       toggleAccountInTotal,
       deleteAccount,
       addCategory,
+      restoreDefaultCategories,
       addSavedTag,
       upsertBudget,
       deleteBudget,
